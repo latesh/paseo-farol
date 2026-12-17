@@ -9,7 +9,7 @@ use alloc::string::String;
 
 use super::{App, Entry, Overlay};
 use crate::dictation::Heard;
-use crate::model::{ActResult, Start};
+use crate::model::{ActResult, Prompt, Start, State};
 use crate::sys::{Haptic, Sys};
 use crate::tr;
 use crate::ui::Ui;
@@ -40,6 +40,8 @@ pub(crate) enum Voice {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Compose {
     pub text: String,
+    /// Set when this compose is a follow-up for an existing agent.
+    pub target: Option<String>,
     pub voice: Voice,
     /// Why the last step did not work.
     pub note: Option<String>,
@@ -111,6 +113,21 @@ impl App {
 
     /// Why a session cannot start from the board now, in both languages.
     pub(crate) fn compose_blocked(&self) -> Option<(&'static str, &'static str)> {
+        if let Some(id) = &self.compose.target {
+            if self.demo.is_none() && !self.session.is_ready() {
+                return Some(("连上 Paseo 后才能提问", "Connect to Paseo to ask"));
+            }
+            if self.snapshot.read_only {
+                return Some(("只读模式：在 Paseo 里提问", "Read-only: ask in Paseo"));
+            }
+            let Some(agent) = self.agent(id) else {
+                return Some(("这个 agent 已经不在了", "This agent is gone"));
+            };
+            if agent.state == State::Work {
+                return Some(("等这一轮结束再提问", "Wait for this turn to finish"));
+            }
+            return None;
+        }
         if self.demo.is_none() && !self.session.is_ready() {
             Some((
                 "连上 Paseo 后才能开始新会话",
@@ -143,6 +160,25 @@ impl App {
                 self.compose.note = None;
             }
         }
+    }
+
+    /// The open card's Ask button: compose a follow-up for its agent.
+    pub(super) fn open_ask(&mut self, sys: &mut impl Sys) {
+        let Some(agent) = self.current_agent() else {
+            return;
+        };
+        if self.compose.voice != Voice::Idle {
+            return;
+        }
+        let id = agent.id.clone();
+        let keep = self.compose.token;
+        self.compose = Compose {
+            target: Some(id),
+            token: keep,
+            ..Compose::default()
+        };
+        self.overlay = Overlay::Compose;
+        self.feel(Haptic::Tick, sys);
     }
 
     /// The AI key held, or the page's button pressed: start recording.
@@ -241,8 +277,21 @@ impl App {
         ((tri(700) * 6 + tri(230) * 4) / 10).min(100) as u8
     }
 
-    /// Where a session from the board goes: "web-console · Opus 5.5".
+    /// Where a session from the board goes: "web-console · Opus 5.5"; for a
+    /// follow-up, the agent's title.
     pub(crate) fn compose_where(&self) -> String {
+        if let Some(id) = &self.compose.target {
+            return self
+                .agent(id)
+                .map(|a| {
+                    if a.title.is_empty() {
+                        id.clone()
+                    } else {
+                        a.title.clone()
+                    }
+                })
+                .unwrap_or_default();
+        }
         match &self.snapshot.compose {
             Some(c) if !c.profile.is_empty() => alloc::format!("{} · {}", c.workspace, c.profile),
             Some(c) => c.workspace.clone(),
@@ -319,12 +368,41 @@ impl App {
             self.feel(Haptic::Fail, sys);
             return;
         }
-        let start = Start {
-            device: alloc::format!("farol-{}", self.device),
-            text: self.compose.text.clone(),
-        };
+        let text = self.compose.text.clone();
+        let device = alloc::format!("farol-{}", self.device);
         self.next_token = self.next_token.wrapping_add(1);
         let token = self.next_token;
+        if let Some(agent) = self.compose.target.clone() {
+            let prompt = Prompt {
+                device,
+                agent,
+                text,
+            };
+            if self.demo.is_some() {
+                let result = ActResult {
+                    ok: true,
+                    ..Default::default()
+                };
+                self.compose.token = Some(token);
+                self.started(token, &result, sys);
+            } else if self.session.prompt(&prompt, token) {
+                self.compose.token = Some(token);
+                self.compose.voice = Voice::Sending;
+                self.feel(Haptic::Confirm, sys);
+            } else {
+                let l = self.lang();
+                self.compose.note = Some(String::from(l.pick(
+                    "未连接 Paseo，没有发出去",
+                    "Not connected to Paseo; nothing sent",
+                )));
+                self.feel(Haptic::Fail, sys);
+            }
+            return;
+        }
+        let start = Start {
+            device,
+            text,
+        };
         if let Some(demo) = &mut self.demo {
             let result = demo.start(&start, self.now);
             self.compose.token = Some(token);
@@ -352,14 +430,22 @@ impl App {
         self.compose.token = None;
         self.compose.voice = Voice::Idle;
         let l = self.lang();
+        let ask = self.compose.target.is_some();
         if result.ok {
             self.compose.text.clear();
             self.compose.note = None;
+            self.compose.target = None;
             if self.overlay == Overlay::Compose {
                 self.overlay = Overlay::None;
             }
-            // Its card shows as soon as a snapshot carries it.
-            self.show_next = result.agent.clone();
+            if ask {
+                if self.screen == super::OPEN {
+                    self.begin_chat(sys);
+                }
+            } else {
+                // Its card shows as soon as a snapshot carries it.
+                self.show_next = result.agent.clone();
+            }
             self.feel(Haptic::Confirm, sys);
             return true;
         }
@@ -368,14 +454,26 @@ impl App {
                 "先在 Paseo 的 Farol 设置里选一个默认 workspace",
                 "Pick a default workspace in Paseo's Farol settings first",
             )),
+            "read_only" if ask => String::from(l.pick(
+                "只读模式：在 Paseo 里提问",
+                "Read-only: ask in Paseo",
+            )),
             "read_only" => String::from(l.pick(
                 "只读模式：在 Paseo 里开始新会话",
                 "Read-only: start sessions in Paseo",
             )),
+            "not_found" if ask => String::from(l.pick(
+                "这个 agent 已经不在了",
+                "This agent is gone",
+            )),
             "disconnected" => {
                 String::from(l.pick("连接断了，没有发出去", "Disconnected; nothing sent"))
             }
+            _ if result.message.is_empty() && ask => {
+                String::from(l.pick("没有发出去", "Didn't send"))
+            }
             _ if result.message.is_empty() => String::from(l.pick("没有开始", "Didn't start")),
+            _ if ask => tr!(l, "没有发出去：{}", "Didn't send: {}", result.message),
             _ => tr!(l, "没有开始：{}", "Didn't start: {}", result.message),
         });
         self.feel(Haptic::Fail, sys);

@@ -40,8 +40,8 @@ if(NOT "$ENV{FAROL_ALLOW_IDF_PATCH}" STREQUAL "1")
 endif()
 
 list(APPEND EXTRA_COMPONENT_DIRS
-    "${MOSAICO_UTILS_ROOT}/esp-mosaico-vibe-mode/components/esp_mosaico_app_recovery"
+    "${MOSAICO_UTILS_ROOT}/mosaico-tools/components/esp_mosaico_app_recovery"
     "${CMAKE_CURRENT_LIST_DIR}/third_party")
-include("${MOSAICO_UTILS_ROOT}/esp-mosaico-vibe-mode/cmake/mosaico_idf_project.cmake")
+include("${MOSAICO_UTILS_ROOT}/mosaico-tools/cmake/mosaico_idf_project.cmake")
 project(farol VERSION 1.0.0)
 include("${MOSAICO_UTILS_ROOT}/mosaico-tools/cmake/system_update.cmake")

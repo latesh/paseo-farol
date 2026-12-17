@@ -188,6 +188,45 @@ pub struct Start {
     pub text: String,
 }
 
+/// `farol.prompt` input: a follow-up question for an existing agent.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Prompt {
+    pub device: String,
+    pub agent: String,
+    pub text: String,
+}
+
+/// `farol.chat` input: one page of an agent's transcript, newest page when
+/// `cursor` is absent.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct ChatRequest {
+    pub agent: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u8>,
+}
+
+/// `farol.chat` answer: one page of speaker-tagged Farol markdown and the
+/// cursor for the next older page.
+#[derive(Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatResult {
+    #[serde(default)]
+    pub ok: bool,
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub cursor: Option<String>,
+    #[serde(default)]
+    pub has_more: bool,
+}
+
 /// What the board asks the plugin to do (`farol.act`).
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]

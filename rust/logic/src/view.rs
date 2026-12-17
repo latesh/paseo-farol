@@ -646,26 +646,16 @@ fn open_has_error(a: &Agent) -> bool {
     a.state == State::Fail && a.error.as_deref().is_some_and(|e| !e.is_empty())
 }
 
-pub(crate) fn open_page_count(a: &Agent) -> usize {
-    if open_body(a).is_empty() {
+pub(crate) fn open_page_count_for(text: &str, err: bool) -> usize {
+    if text.is_empty() {
         return 1;
     }
-    let top = if open_has_error(a) {
-        OPEN_REPLY_TOP_ERR
-    } else {
-        OPEN_REPLY_TOP
-    };
+    let top = if err { OPEN_REPLY_TOP_ERR } else { OPEN_REPLY_TOP };
     let frame = Frame {
         width: OPEN_REPLY_W,
         height: OPEN_REPLY_BOTTOM - OPEN_REST_TOP,
     };
-    markdown::paginate_with_heights(
-        open_body(a),
-        &frame,
-        &markdown::OPEN,
-        OPEN_REPLY_BOTTOM - top,
-    )
-    .len()
+    markdown::paginate_with_heights(text, &frame, &markdown::OPEN, OPEN_REPLY_BOTTOM - top).len()
 }
 
 fn open_card(app: &App, p: &mut Painter, ui: &mut impl Ui) {
@@ -675,14 +665,14 @@ fn open_card(app: &App, p: &mut Painter, ui: &mut impl Ui) {
         Some(a) => (if open_has_error(a) { a.error.as_deref().unwrap_or("") } else { "" }, if open_has_error(a) { OPEN_REPLY_TOP_ERR } else { OPEN_REPLY_TOP }),
         None => ("", OPEN_REPLY_TOP),
     };
-    let pages = match agent {
-        Some(a) if !open_body(a).is_empty() => {
+    let pages = match app.open_text() {
+        Some(text) if !text.is_empty() => {
             let frame = Frame {
                 width: OPEN_REPLY_W,
                 height: OPEN_REPLY_BOTTOM - OPEN_REST_TOP,
             };
             markdown::paginate_with_heights(
-                open_body(a),
+                text,
                 &frame,
                 &markdown::OPEN,
                 OPEN_REPLY_BOTTOM - top,
@@ -690,6 +680,11 @@ fn open_card(app: &App, p: &mut Painter, ui: &mut impl Ui) {
         }
         _ => Vec::new(),
     };
+    p.visible(
+        ui,
+        bind(gsp::GSP_BIND_OPEN_ASK_VIS),
+        agent.is_some(),
+    );
     for (slot, page_ui) in scene::OPEN_PAGES.iter().enumerate() {
         render_open_page(
             app,
@@ -1334,7 +1329,9 @@ fn compose_page(app: &App, p: &mut Painter, ui: &mut impl Ui) {
             None => "",
         };
         p.text(ui, bind(gsp::GSP_BIND_CP_AGAIN), &text::fit(again, 290, 15));
+        let ask = c.target.is_some();
         let send = match (c.voice, c.holding) {
+            (Voice::Sending, _) if ask => l.pick("正在发送…", "Sending…"),
             (Voice::Sending, _) => l.pick("正在开始…", "Starting…"),
             (_, true) => l.pick("继续按住", "Keep holding"),
             _ => l.pick("按住发送", "Hold to send"),
@@ -1374,8 +1371,10 @@ fn compose_page(app: &App, p: &mut Painter, ui: &mut impl Ui) {
     let word = match c.voice {
         Voice::Transcribing => l.pick("转写中", "Transcribing"),
         Voice::Listening | Voice::Sending => "",
+        Voice::Idle if blocked.is_some() && c.target.is_some() => l.pick("还不能提问", "Can't ask yet"),
         Voice::Idle if blocked.is_some() => l.pick("还不能开始", "Can't start yet"),
         Voice::Idle if !talk => l.pick("Paseo 没开语音输入", "Dictation is off"),
+        Voice::Idle if c.target.is_some() => l.pick("按住光，说你的问题", "Hold the light and ask"),
         Voice::Idle => l.pick("按住光，说要做的事", "Hold the light and talk"),
     };
     p.text(ui, bind(gsp::GSP_BIND_CP_BIG), big);

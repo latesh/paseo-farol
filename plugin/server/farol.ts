@@ -5,10 +5,11 @@
 import { execFile } from "node:child_process";
 import os from "node:os";
 import type { PaseoApi } from "./paseo-types";
-import type { Act, ActResult, BoardPrefs, BoardSettings, Snapshot, Start } from "../shared/protocol";
+import type { Act, ActResult, BoardPrefs, BoardSettings, ChatInput, ChatResult, Prompt, Snapshot, Start } from "../shared/protocol";
 import { DEFAULT_SETTINGS, type Settings, TIMELINE_KIND } from "../shared/settings";
 import { Actions, type PermissionResponse } from "./actions";
 import type { AgentFacts } from "./digest";
+import { fetchChatPage } from "./chat";
 import { boardSettingsOf, digest } from "./digest";
 import { ModelNames } from "./models";
 import { Observer } from "./observer";
@@ -144,6 +145,42 @@ export class Farol {
     const result = await startSession(this.starter, input);
     if (result.ok) this.stream.changed();
     return result;
+  }
+
+  /** `farol.chat`: one page of an agent's transcript for the open card. */
+  async chat(paseo: PaseoApi, input: ChatInput): Promise<ChatResult> {
+    await this.ensure(paseo);
+    try {
+      return await fetchChatPage(paseo, input, this.boardLanguage ?? "zh");
+    } catch (error) {
+      this.log.warn("farol: chat fetch failed", input.agent, String(error));
+      return {
+        ok: false,
+        reason: "failed",
+        message: String(error instanceof Error ? error.message : error),
+        text: "",
+        hasMore: false,
+      };
+    }
+  }
+
+  /** `farol.prompt`: a follow-up question for an existing agent. */
+  async prompt(paseo: PaseoApi, input: Prompt): Promise<ActResult> {
+    await this.ensure(paseo);
+    if (!this.settings.allowActions) return { ok: false, reason: "read_only" };
+    const agent = this.observer?.get(input.agent) ?? null;
+    if (!agent) return { ok: false, reason: "not_found" };
+    if (agent.status === "running" || agent.status === "initializing") {
+      return { ok: false, reason: "failed", message: "the agent is running" };
+    }
+    try {
+      await paseo.agents.ref(input.agent).send(input.text);
+      this.stream.changed();
+      return { ok: true };
+    } catch (error) {
+      this.log.warn("farol: prompt failed", input.agent, String(error));
+      return { ok: false, reason: "failed", message: String(error instanceof Error ? error.message : error) };
+    }
   }
 
   /** Looks up the default workspace's and agent profile's names for the boards. */

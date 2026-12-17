@@ -62,6 +62,7 @@ Farol turns an ESP-Mosaico board into a separate screen for your [Paseo](https:/
 | Cards | Swipe up or down | The next agent, most urgent first |
 | Cards | Tap a finished card | Opens the card to read the whole reply |
 | Open card | Swipe up or down | The next or previous page of the reply |
+| Open card | Tap Ask | Ask this agent a follow-up by keyboard or voice |
 | Open card | Swipe right | Back to the status light |
 | A question | Hold an option for 0.5 s | Sends that answer |
 | A running card | Hold for 1.2 s | Stops this turn. Let go early to cancel. |

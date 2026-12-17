@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 
 use crate::dictation::{self, Dictation, Heard};
 pub use crate::endpoint::Config;
-use crate::model::{self, Act, ActResult, BoardPrefs, Snapshot, Start};
+use crate::model::{self, Act, ActResult, BoardPrefs, ChatRequest, ChatResult, Prompt, Snapshot, Start};
 use crate::relay;
 
 /// Plugin id the RPCs address.
@@ -102,6 +102,10 @@ pub enum Notice {
         token: u32,
         result: ActResult,
     },
+    Chat {
+        token: u32,
+        result: ChatResult,
+    },
     /// Dictation progress; `Final` and `Failed` end the stream.
     Heard(Heard),
     Down(Down),
@@ -146,6 +150,7 @@ pub struct Session {
     poll: Option<String>,
     poll_retry_at: Option<u64>,
     acts: BTreeMap<String, u32>,
+    chats: BTreeMap<String, u32>,
     /// The daemon's speech-to-text is ready (`server_info`).
     dictation_ready: bool,
     dictation: Option<Dictation>,
@@ -180,6 +185,7 @@ impl Session {
             poll: None,
             poll_retry_at: None,
             acts: BTreeMap::new(),
+            chats: BTreeMap::new(),
             dictation_ready: false,
             dictation: None,
             dictations: 0,
@@ -520,6 +526,14 @@ impl Session {
                     self.poll_retry_at = Some(now + PLUGIN_MISSING_RETRY_MS);
                 }
             }
+        } else if let Some(token) = self.chats.remove(id) {
+            let result = serde_json::from_value::<ChatResult>(output.clone()).unwrap_or(ChatResult {
+                ok: false,
+                reason: "failed".into(),
+                message: "unreadable reply".into(),
+                ..Default::default()
+            });
+            self.notices.push(Notice::Chat { token, result });
         } else if let Some(token) = self.acts.remove(id) {
             let result = serde_json::from_value::<ActResult>(output.clone()).unwrap_or(ActResult {
                 ok: false,
@@ -544,6 +558,14 @@ impl Session {
                 POLL_RETRY_MS
             };
             self.poll_retry_at = Some(now + wait);
+        } else if let Some(token) = self.chats.remove(id) {
+            let result = ChatResult {
+                ok: false,
+                reason: "failed".into(),
+                message: error.to_string(),
+                ..Default::default()
+            };
+            self.notices.push(Notice::Chat { token, result });
         } else if let Some(token) = self.acts.remove(id) {
             let result = ActResult {
                 ok: false,
@@ -658,6 +680,30 @@ impl Session {
         let input = serde_json::to_value(start).unwrap_or(Value::Null);
         let id = self.rpc("farol.start", input);
         self.acts.insert(id, token);
+        true
+    }
+
+    /// Sends a follow-up question (`farol.prompt`); the answer comes back as
+    /// [`Notice::Acted`] with `token`.
+    pub fn prompt(&mut self, prompt: &Prompt, token: u32) -> bool {
+        if self.phase != Phase::Ready {
+            return false;
+        }
+        let input = serde_json::to_value(prompt).unwrap_or(Value::Null);
+        let id = self.rpc("farol.prompt", input);
+        self.acts.insert(id, token);
+        true
+    }
+
+    /// Fetches one chat page (`farol.chat`); the answer comes back as
+    /// [`Notice::Chat`] with `token`.
+    pub fn chat(&mut self, request: &ChatRequest, token: u32) -> bool {
+        if self.phase != Phase::Ready {
+            return false;
+        }
+        let input = serde_json::to_value(request).unwrap_or(Value::Null);
+        let id = self.rpc("farol.chat", input);
+        self.chats.insert(id, token);
         true
     }
 
@@ -799,6 +845,17 @@ impl Session {
             self.notices.push(Notice::Acted {
                 token,
                 result: ActResult {
+                    ok: false,
+                    reason: "disconnected".into(),
+                    message: String::new(),
+                    ..Default::default()
+                },
+            });
+        }
+        for (_, token) in core::mem::take(&mut self.chats) {
+            self.notices.push(Notice::Chat {
+                token,
+                result: ChatResult {
                     ok: false,
                     reason: "disconnected".into(),
                     message: String::new(),

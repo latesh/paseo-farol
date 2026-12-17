@@ -1,5 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { actRpc, focusRpc, nextRpc, startRpc } from "./shared/protocol";
+import { actRpc, chatRpc, focusRpc, nextRpc, promptRpc, startRpc } from "./shared/protocol";
 import { farolSettings, languageRpc, statusRpc } from "./shared/settings";
 import type { PermissionResponse } from "./server/actions";
 import { Farol } from "./server/farol";
@@ -28,6 +28,8 @@ export default function contribute(server: PluginServerContext) {
   // `device` names the board in the timeline row; boards before firmware 1.0.0 omit it.
   server.handle(actRpc, (input, { paseo }) => farol.act(paseo, input, input.device ?? ""));
   server.handle(startRpc, (input, { paseo }) => farol.start(paseo, input));
+  server.handle(chatRpc, (input, { paseo }) => farol.chat(paseo, input));
+  server.handle(promptRpc, (input, { paseo }) => farol.prompt(paseo, input));
 
   // The Paseo app's language (its client reports it; boards follow it on "auto").
   server.handle(languageRpc, ({ locale }) => {

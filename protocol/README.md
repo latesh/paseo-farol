@@ -132,6 +132,13 @@ Paseo times plugin RPCs out after 30 s. A plugin error reaches the board as `rpc
 
 Older firmware shows the text as it is.
 
+### Chat history and follow-ups
+
+- `farol.chat` takes `{ agent, cursor?, limit? }` and returns `{ ok, text, cursor?, hasMore, reason?, message? }`.
+  Without `cursor` it fetches the newest timeline page; with the returned cursor it fetches the next older page.
+  `text` is Farol markdown with `# You` / `# Paseo` role headings (or `# 你` in Chinese), containing the user and assistant messages in that page; tool calls, todos and system errors are left out.
+- `farol.prompt` takes `{ device, agent, text }` and sends a follow-up question to an existing agent. It answers with the same result shape as `farol.act`; agents that are currently running are refused, as are read-only boards.
+
 ### BoardPrefs
 
 `{ "sound": bool, "haptic": bool, "brightness": 5..100, "dnd": bool }`, the board's control centre.

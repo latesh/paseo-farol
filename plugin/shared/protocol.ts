@@ -165,6 +165,33 @@ export const StartSchema = z.object({
 });
 export type Start = z.infer<typeof StartSchema>;
 
+/** `farol.prompt`: a follow-up question for an existing agent from the open card. */
+export const PromptSchema = z.object({
+  device: deviceId,
+  agent: z.string().max(80),
+  text: z.string().trim().min(1).max(4000),
+});
+export type Prompt = z.infer<typeof PromptSchema>;
+
+/** `farol.chat`: one page of an agent's chat history, newest first without a cursor. */
+export const ChatInputSchema = z.object({
+  agent: z.string().max(80),
+  cursor: z.string().max(160).optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+});
+export type ChatInput = z.infer<typeof ChatInputSchema>;
+
+export const ChatResultSchema = z.object({
+  ok: z.boolean(),
+  reason: z.enum(ACT_REASONS).optional(),
+  message: z.string().optional(),
+  text: z.string(),
+  /** Cursor for the next older page; absent when there is none. */
+  cursor: z.string().optional(),
+  hasMore: z.boolean(),
+});
+export type ChatResult = z.infer<typeof ChatResultSchema>;
+
 /** Long poll: answers when the board's view changed past `cursor`, else idle within 20 s. */
 export const nextRpc = defineRpc({ name: "farol.next", input: NextSchema, output: SnapshotSchema });
 
@@ -180,3 +207,9 @@ export const actRpc = defineRpc({ name: "farol.act", input: ActSchema, output: A
 
 /** Starts a session (typed or dictated on the board); answers with the new agent's id. */
 export const startRpc = defineRpc({ name: "farol.start", input: StartSchema, output: ActResultSchema });
+
+/** Sends a follow-up question to an existing agent. */
+export const promptRpc = defineRpc({ name: "farol.prompt", input: PromptSchema, output: ActResultSchema });
+
+/** Fetches one page of chat history for the open card. */
+export const chatRpc = defineRpc({ name: "farol.chat", input: ChatInputSchema, output: ChatResultSchema });

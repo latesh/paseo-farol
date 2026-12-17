@@ -11,7 +11,10 @@ use core::cell::Cell;
 use gsp_sys as gsp;
 
 use crate::demo::Demo;
-use crate::model::{Act, ActKind, ActResult, Agent, BoardPrefs, Settings, Snapshot, State};
+use crate::model::{
+    Act, ActKind, ActResult, Agent, BoardPrefs, ChatRequest, ChatResult, Settings, Snapshot,
+    State,
+};
 use crate::paseo::{Config, Down, Notice, Out, Session};
 use crate::sys::{
     Ap, Button, Chime, Display, Event, Glow, Haptic, Link, Motion, Net, NetState, Power, Prefs,
@@ -63,6 +66,8 @@ const ACK_MS: u64 = 280;
 const LEAVE_MS: u64 = 800;
 /// How long the line saying what marking read did stays.
 const READ_NOTE_MS: u64 = 3_500;
+/// Most chat pages fetched automatically for one open card.
+const CHAT_MAX_PAGES: usize = 32;
 /// The deck order is re-checked this often (read cards leaving it).
 const ORDER_REFRESH_MS: u64 = 60_000;
 /// The scan page suggests another angle after this long without a code.
@@ -224,6 +229,18 @@ pub(crate) struct Note {
     pub until: u64,
 }
 
+/// The open card's paged transcript, built from `farol.chat` answers.
+#[derive(Clone, Debug)]
+pub(crate) struct ChatState {
+    pub agent: String,
+    /// Oldest-loaded to newest-loaded Farol markdown.
+    pub text: String,
+    pub cursor: Option<String>,
+    pub loading: bool,
+    pub token: Option<u32>,
+    pub pages: usize,
+}
+
 pub struct App {
     pub(crate) now: u64,
     /// Plugin epoch ms and the local clock when it was read.
@@ -251,6 +268,7 @@ pub struct App {
     pub(crate) open_slot: u16,
     pub(crate) open_slots: [Option<usize>; SLOTS],
     pub(crate) open_count: usize,
+    pub(crate) chat: Option<ChatState>,
     pub(crate) overlay: Overlay,
     pub(crate) press: Option<Press>,
     pub(crate) hold: Option<Hold>,
@@ -349,6 +367,7 @@ impl App {
             open_slot: 0,
             open_slots: [None, None, None],
             open_count: 1,
+            chat: None,
             overlay: Overlay::Welcome,
             press: None,
             hold: None,
@@ -438,6 +457,7 @@ impl App {
         self.open_slot = 0;
         self.open_slots = [None, None, None];
         self.open_count = 1;
+        self.chat = None;
     }
 
     pub fn is_demo(&self) -> bool {
@@ -713,6 +733,9 @@ impl App {
                         self.acted(token, &result, sys);
                     }
                 }
+                Notice::Chat { token, result } => {
+                    self.chat_page(token, &result, sys);
+                }
                 Notice::Heard(heard) => self.heard(heard, sys),
                 Notice::Down(down) => {
                     if matches!(down, Down::Auth | Down::NeedPassword) {
@@ -806,6 +829,7 @@ impl App {
             }
             GSP_ACT_ID_SEEN => self.mark_seen(sys),
             GSP_ACT_ID_CARD_OPEN => self.open_card(ui, sys),
+            GSP_ACT_ID_OPEN_ASK => self.open_ask(sys),
             GSP_ACT_ID_CC_WIFI => {
                 self.painter
                     .run(ui.set_drawer(gsp::GSP_OBJ_KEY_CC, false, true));
@@ -867,6 +891,9 @@ impl App {
                 self.reset_open();
                 self.painter
                     .page(ui, gsp::GSP_OBJ_KEY_OPEN_PAGES, 0, false);
+                self.begin_chat(sys);
+            } else {
+                self.chat = None;
             }
             self.painter.note_page(key, value);
             self.update_focus();
@@ -1024,6 +1051,11 @@ impl App {
                     .is_some_and(|b| b.state == State::Work && b.now != a.now)
         });
         let current = self.current_agent().map(|a| a.id.clone());
+        let open_before = if self.screen == OPEN {
+            self.current_agent().map(|a| (a.id.clone(), a.state, a.since))
+        } else {
+            None
+        };
         self.clock = Some((snapshot.now, self.now));
         self.tz = snapshot.tz;
         if !snapshot.host.is_empty() {
@@ -1033,7 +1065,14 @@ impl App {
         self.has_snapshot = true;
         self.last_sync = Some(self.now);
         self.refresh_order(current);
-        self.sync_open();
+        if self.screen == OPEN {
+            let open_after = self.current_agent().map(|a| (a.id.clone(), a.state, a.since));
+            if open_before != open_after {
+                self.begin_chat(sys);
+            } else {
+                self.sync_open();
+            }
+        }
     }
 
     /// Re-sorts the deck, keeping `current` (an agent id) on screen when it is
@@ -1192,14 +1231,35 @@ impl App {
         self.open_slots = slots;
     }
 
+    /// The response/chat text the open card shows: the loaded chat when it
+    /// matches the focused agent, else the card's reply preview/full body.
+    pub(crate) fn open_text(&self) -> Option<&str> {
+        let a = self.current_agent()?;
+        if let Some(chat) = &self.chat
+            && chat.agent == a.id
+            && !chat.text.is_empty()
+        {
+            return Some(&chat.text);
+        }
+        let body = if a.full_body.is_empty() {
+            &a.body
+        } else {
+            &a.full_body
+        };
+        if body.is_empty() { None } else { Some(body) }
+    }
+
+    fn open_count_now(&self) -> usize {
+        let err = self.current_agent().is_some_and(|a| {
+            a.state == State::Fail && a.error.as_deref().is_some_and(|e| !e.is_empty())
+        });
+        crate::view::open_page_count_for(self.open_text().unwrap_or(""), err).max(1)
+    }
+
     fn reset_open(&mut self) {
         self.open_page = 0;
         self.open_slot = 0;
-        self.open_count = self
-            .current_agent()
-            .map(crate::view::open_page_count)
-            .unwrap_or(1)
-            .max(1);
+        self.open_count = self.open_count_now();
         self.fill_open_slots();
     }
 
@@ -1208,16 +1268,105 @@ impl App {
         if self.screen != OPEN {
             return;
         }
-        let n = self
-            .current_agent()
-            .map(crate::view::open_page_count)
-            .unwrap_or(1)
-            .max(1);
+        let n = self.open_count_now();
         if n != self.open_count {
             self.open_count = n;
             self.open_page = self.open_page.min(n - 1);
             self.fill_open_slots();
         }
+    }
+
+    /// Starts fetching the focused card's chat transcript (newest page first).
+    fn begin_chat(&mut self, sys: &mut impl Sys) {
+        self.chat = None;
+        if self.demo.is_some() || !self.session.is_ready() {
+            return;
+        }
+        let Some(agent) = self.current_agent() else {
+            return;
+        };
+        let id = agent.id.clone();
+        self.chat = Some(ChatState {
+            agent: id,
+            text: String::new(),
+            cursor: None,
+            loading: false,
+            token: None,
+            pages: 0,
+        });
+        self.request_chat_page(None, sys);
+    }
+
+    fn request_chat_page(&mut self, cursor: Option<String>, sys: &mut impl Sys) {
+        let Some(agent) = self.chat.as_ref().map(|c| c.agent.clone()) else {
+            return;
+        };
+        let _ = sys;
+        self.next_token = self.next_token.wrapping_add(1);
+        let token = self.next_token;
+        let sent = self.session.chat(
+            &ChatRequest {
+                agent,
+                cursor: cursor.clone(),
+                limit: None,
+            },
+            token,
+        );
+        if let Some(chat) = &mut self.chat {
+            if sent {
+                chat.cursor = cursor;
+                chat.loading = true;
+                chat.token = Some(token);
+            } else {
+                chat.loading = false;
+            }
+        }
+    }
+
+    /// One `farol.chat` answer: prepend older text and keep the newest page in view.
+    fn chat_page(&mut self, token: u32, result: &ChatResult, sys: &mut impl Sys) -> bool {
+        let Some(chat) = &mut self.chat else {
+            return false;
+        };
+        if chat.token != Some(token) {
+            return false;
+        }
+        chat.token = None;
+        chat.loading = false;
+        if !result.ok {
+            if chat.text.is_empty() {
+                self.chat = None;
+            }
+            return true;
+        }
+        let first_page = chat.pages == 0;
+        chat.pages += 1;
+        if !result.text.is_empty() {
+            if chat.text.is_empty() {
+                chat.text = result.text.clone();
+            } else {
+                chat.text = alloc::format!("{}\n\n{}", result.text, chat.text);
+            }
+        }
+        let old_count = self.open_count;
+        let was_latest = self.open_page + 1 >= old_count;
+        let new_count = self.open_count_now();
+        self.open_count = new_count;
+        if first_page || was_latest {
+            self.open_page = new_count - 1;
+        } else {
+            self.open_page = (self.open_page + new_count.saturating_sub(old_count))
+                .min(new_count - 1);
+        }
+        self.fill_open_slots();
+        let pages = self.chat.as_ref().map_or(0, |c| c.pages);
+        if result.has_more
+            && pages < CHAT_MAX_PAGES
+            && let Some(cursor) = result.cursor.clone()
+        {
+            self.request_chat_page(Some(cursor), sys);
+        }
+        true
     }
 
     /// Tap on a finished card: open its full response.
@@ -1238,6 +1387,7 @@ impl App {
         self.painter
             .page(ui, gsp::GSP_OBJ_KEY_OPEN_PAGES, 0, false);
         self.update_focus();
+        self.begin_chat(sys);
         self.feel(Haptic::Tick, sys);
     }
 
@@ -1277,6 +1427,7 @@ impl App {
         self.painter
             .page(ui, gsp::GSP_OBJ_KEY_OPEN_PAGES, 0, false);
         self.update_focus();
+        self.begin_chat(sys);
         self.feel(Haptic::Tick, sys);
     }
 

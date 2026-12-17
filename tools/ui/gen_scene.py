@@ -73,6 +73,7 @@ MONO = "fonts/GeistMono-Regular-Farol.ttf"
 DIGITS = "0123456789"
 CARDS = 3          # recycled card pages in the deck
 OPEN_PAGES = 3     # recycled pages in the open card response view
+OPEN_DOTS = 6      # page dots in the open card rail
 OPTIONS = 4        # answer options per card
 FLEET_DOTS = 8     # status dots on the home page and the deck rail
 # The reply on a finished card (rust/logic/src/text/markdown.rs): two label sets,
@@ -493,11 +494,14 @@ def open_page(parent):
                              "bg_color": BG})
         open_card_page(f"op{i}", i)
     # Vertical page dots, like the cards rail on the deck.
-    for i in range(FLEET_DOTS):
+    for i in range(OPEN_DOTS):
         rect(parent, 464, H, 6, 6, SEEN, radius=3, name=f"open_rail{i}", dyn_y=(0, H),
              color_bind=True)
     rect(parent, 461, 237, 12, 12, CLEAR, radius=6, name="open_rail_cursor", border=INK1, border_w=2,
          dyn_y=(0, H))
+    ask = button(parent, "open_ask", 160, 430, 160, 36, text=tr("提问", "Ask"), size=16,
+                 callback="open_ask")
+    visibility(ask)
 
 
 def deck_page(parent):
@@ -1088,7 +1092,7 @@ def rust_tables() -> str:
     rail_dots = ", ".join(f"Dot {{ key: {k(f'rail{i}')}, color: {b(f'rail{i}')} }}"
                           for i in range(FLEET_DOTS))
     open_rail_dots = ", ".join(f"Dot {{ key: {k(f'open_rail{i}')}, color: {b(f'open_rail{i}')} }}"
-                               for i in range(FLEET_DOTS))
+                               for i in range(OPEN_DOTS))
     wifi_rows = "\n".join(
         f"    WifiRow {{ vis: {b(f'wf_row{i}_vis')}, name: {b(f'wf_name{i}')}, "
         f"meta: {b(f'wf_meta{i}')}, bars: [{', '.join(b(f'wf_sig{i}_{j}') for j in range(3))}] }},"
@@ -1239,7 +1243,7 @@ pub const USAGE_BARS: [UsageBar; {USAGE_ROWS}] = [
 
 pub const HOME_DOTS: [Dot; {FLEET_DOTS}] = [{home_dots}];
 pub const RAIL_DOTS: [Dot; {FLEET_DOTS}] = [{rail_dots}];
-pub const OPEN_RAIL_DOTS: [Dot; {FLEET_DOTS}] = [{open_rail_dots}];
+pub const OPEN_RAIL_DOTS: [Dot; {OPEN_DOTS}] = [{open_rail_dots}];
 pub const HOME_WORD: [Variant; VARIANTS] = {variants('home_word')};
 pub const WIFI_ROWS: [WifiRow; {WIFI_ROWS}] = [
 {wifi_rows}
