@@ -79,6 +79,18 @@ pub struct Reply {
     pub rule: Band,
 }
 
+/// One recycled page of the open card view.
+#[derive(Clone, Copy)]
+pub struct OpenPage {
+    pub head: Bind,
+    pub dot: Bind,
+    pub word: Bind,
+    pub meta: Bind,
+    pub title: Bind,
+    pub err: Bind,
+    pub reply: Reply,
+}
+
 /// One column of the usage page: multi-line labels on one grid.
 #[derive(Clone, Copy)]
 pub struct UsageColumn {
@@ -492,6 +504,168 @@ pub const CARDS: [Card; 3] = [
     },
 ];
 
+pub const OPEN_PAGES: [OpenPage; 3] = [
+    OpenPage {
+        head: gsp::GSP_BIND_OP0_HEAD_VIS as Bind,
+        dot: gsp::GSP_BIND_OP0_DOT as Bind,
+        word: gsp::GSP_BIND_OP0_WORD as Bind,
+        meta: gsp::GSP_BIND_OP0_META as Bind,
+        title: gsp::GSP_BIND_OP0_TITLE as Bind,
+        err: gsp::GSP_BIND_OP0_ERR as Bind,
+        reply: Reply {
+            key: gsp::GSP_OBJ_KEY_OP0_REPLY,
+            labels: [
+                [
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP0_AS,
+                        text: gsp::GSP_BIND_OP0_AS as Bind,
+                    },
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP0_AN,
+                        text: gsp::GSP_BIND_OP0_AN as Bind,
+                    },
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP0_AQ,
+                        text: gsp::GSP_BIND_OP0_AQ as Bind,
+                    },
+                ],
+                [
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP0_BS,
+                        text: gsp::GSP_BIND_OP0_BS as Bind,
+                    },
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP0_BN,
+                        text: gsp::GSP_BIND_OP0_BN as Bind,
+                    },
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP0_BQ,
+                        text: gsp::GSP_BIND_OP0_BQ as Bind,
+                    },
+                ],
+            ],
+            code: Run {
+                key: gsp::GSP_OBJ_KEY_OP0_CODE,
+                text: gsp::GSP_BIND_OP0_CODE as Bind,
+            },
+            panel: Band {
+                key: gsp::GSP_OBJ_KEY_OP0_PANEL,
+                vis: gsp::GSP_BIND_OP0_PANEL_VIS as Bind,
+            },
+            rule: Band {
+                key: gsp::GSP_OBJ_KEY_OP0_RULE,
+                vis: gsp::GSP_BIND_OP0_RULE_VIS as Bind,
+            },
+        },
+    },
+    OpenPage {
+        head: gsp::GSP_BIND_OP1_HEAD_VIS as Bind,
+        dot: gsp::GSP_BIND_OP1_DOT as Bind,
+        word: gsp::GSP_BIND_OP1_WORD as Bind,
+        meta: gsp::GSP_BIND_OP1_META as Bind,
+        title: gsp::GSP_BIND_OP1_TITLE as Bind,
+        err: gsp::GSP_BIND_OP1_ERR as Bind,
+        reply: Reply {
+            key: gsp::GSP_OBJ_KEY_OP1_REPLY,
+            labels: [
+                [
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP1_AS,
+                        text: gsp::GSP_BIND_OP1_AS as Bind,
+                    },
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP1_AN,
+                        text: gsp::GSP_BIND_OP1_AN as Bind,
+                    },
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP1_AQ,
+                        text: gsp::GSP_BIND_OP1_AQ as Bind,
+                    },
+                ],
+                [
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP1_BS,
+                        text: gsp::GSP_BIND_OP1_BS as Bind,
+                    },
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP1_BN,
+                        text: gsp::GSP_BIND_OP1_BN as Bind,
+                    },
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP1_BQ,
+                        text: gsp::GSP_BIND_OP1_BQ as Bind,
+                    },
+                ],
+            ],
+            code: Run {
+                key: gsp::GSP_OBJ_KEY_OP1_CODE,
+                text: gsp::GSP_BIND_OP1_CODE as Bind,
+            },
+            panel: Band {
+                key: gsp::GSP_OBJ_KEY_OP1_PANEL,
+                vis: gsp::GSP_BIND_OP1_PANEL_VIS as Bind,
+            },
+            rule: Band {
+                key: gsp::GSP_OBJ_KEY_OP1_RULE,
+                vis: gsp::GSP_BIND_OP1_RULE_VIS as Bind,
+            },
+        },
+    },
+    OpenPage {
+        head: gsp::GSP_BIND_OP2_HEAD_VIS as Bind,
+        dot: gsp::GSP_BIND_OP2_DOT as Bind,
+        word: gsp::GSP_BIND_OP2_WORD as Bind,
+        meta: gsp::GSP_BIND_OP2_META as Bind,
+        title: gsp::GSP_BIND_OP2_TITLE as Bind,
+        err: gsp::GSP_BIND_OP2_ERR as Bind,
+        reply: Reply {
+            key: gsp::GSP_OBJ_KEY_OP2_REPLY,
+            labels: [
+                [
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP2_AS,
+                        text: gsp::GSP_BIND_OP2_AS as Bind,
+                    },
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP2_AN,
+                        text: gsp::GSP_BIND_OP2_AN as Bind,
+                    },
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP2_AQ,
+                        text: gsp::GSP_BIND_OP2_AQ as Bind,
+                    },
+                ],
+                [
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP2_BS,
+                        text: gsp::GSP_BIND_OP2_BS as Bind,
+                    },
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP2_BN,
+                        text: gsp::GSP_BIND_OP2_BN as Bind,
+                    },
+                    Run {
+                        key: gsp::GSP_OBJ_KEY_OP2_BQ,
+                        text: gsp::GSP_BIND_OP2_BQ as Bind,
+                    },
+                ],
+            ],
+            code: Run {
+                key: gsp::GSP_OBJ_KEY_OP2_CODE,
+                text: gsp::GSP_BIND_OP2_CODE as Bind,
+            },
+            panel: Band {
+                key: gsp::GSP_OBJ_KEY_OP2_PANEL,
+                vis: gsp::GSP_BIND_OP2_PANEL_VIS as Bind,
+            },
+            rule: Band {
+                key: gsp::GSP_OBJ_KEY_OP2_RULE,
+                vis: gsp::GSP_BIND_OP2_RULE_VIS as Bind,
+            },
+        },
+    },
+];
+
 pub const USAGE_COLUMNS: [UsageColumn; 2] = [
     UsageColumn {
         head: gsp::GSP_BIND_UC0_HEAD as Bind,
@@ -647,6 +821,40 @@ pub const RAIL_DOTS: [Dot; 8] = [
     Dot {
         key: gsp::GSP_OBJ_KEY_RAIL7,
         color: gsp::GSP_BIND_RAIL7 as Bind,
+    },
+];
+pub const OPEN_RAIL_DOTS: [Dot; 8] = [
+    Dot {
+        key: gsp::GSP_OBJ_KEY_OPEN_RAIL0,
+        color: gsp::GSP_BIND_OPEN_RAIL0 as Bind,
+    },
+    Dot {
+        key: gsp::GSP_OBJ_KEY_OPEN_RAIL1,
+        color: gsp::GSP_BIND_OPEN_RAIL1 as Bind,
+    },
+    Dot {
+        key: gsp::GSP_OBJ_KEY_OPEN_RAIL2,
+        color: gsp::GSP_BIND_OPEN_RAIL2 as Bind,
+    },
+    Dot {
+        key: gsp::GSP_OBJ_KEY_OPEN_RAIL3,
+        color: gsp::GSP_BIND_OPEN_RAIL3 as Bind,
+    },
+    Dot {
+        key: gsp::GSP_OBJ_KEY_OPEN_RAIL4,
+        color: gsp::GSP_BIND_OPEN_RAIL4 as Bind,
+    },
+    Dot {
+        key: gsp::GSP_OBJ_KEY_OPEN_RAIL5,
+        color: gsp::GSP_BIND_OPEN_RAIL5 as Bind,
+    },
+    Dot {
+        key: gsp::GSP_OBJ_KEY_OPEN_RAIL6,
+        color: gsp::GSP_BIND_OPEN_RAIL6 as Bind,
+    },
+    Dot {
+        key: gsp::GSP_OBJ_KEY_OPEN_RAIL7,
+        color: gsp::GSP_BIND_OPEN_RAIL7 as Bind,
     },
 ];
 pub const HOME_WORD: [Variant; VARIANTS] = [

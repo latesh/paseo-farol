@@ -72,6 +72,7 @@ MONO = "fonts/GeistMono-Regular-Farol.ttf"
 
 DIGITS = "0123456789"
 CARDS = 3          # recycled card pages in the deck
+OPEN_PAGES = 3     # recycled pages in the open card response view
 OPTIONS = 4        # answer options per card
 FLEET_DOTS = 8     # status dots on the home page and the deck rail
 # The reply on a finished card (rust/logic/src/text/markdown.rs): two label sets,
@@ -79,6 +80,10 @@ FLEET_DOTS = 8     # status dots on the home page and the deck rail
 MD_SETS = {"a": 0, "b": 14}
 MD_INKS = {"s": INK1, "n": INK2, "q": QUIET}
 MD_SIZE = 19
+# The open card's reply: slightly larger type, with its own half-line offset
+# (rust/logic/src/text/markdown.rs OPEN style: 23/35 body, 17/24 code).
+OPEN_SIZE = 22
+OPEN_SETS = {"a": 0, "b": 17}
 # Baked glyphs advance by whole pixels, so the en space the logic pads with is
 # baked next to printable ASCII (what a bound label bakes by default).
 MD_CHARSET = "".join(chr(c) for c in range(0x20, 0x7F)) + "\u2002"
@@ -338,7 +343,8 @@ def home_page(parent):
     group(parent, "home_time_box", 90, 140, 300, 100, hidden=True)
     label("home_time_box", 0, 0, 300, 100, "00:00", font=G_THIN, size=76, align="center",
           name="home_time", bind=True, charset=DIGITS + ":-")
-    color_variants(parent, "home_word", 90, 236, 300, 32, STATE_COLORS, size=22, align="center")
+    color_variants(parent, "home_word", 90, 236, 300, 32, STATE_COLORS, size=22, align="center",
+                   charset=MD_CHARSET)
     label(parent, 40, 372, 400, 22, "", font=MONO, size=15, color=INK2, align="center",
           name="home_who", bind=True, ellipsis=True)
     label(parent, 40, 396, 400, 32, "", size=22, align="center", name="home_what", bind=True,
@@ -363,8 +369,8 @@ def card_page(parent, i):
     c = f"c{i}"
     # Full-card press target for hold-to-stop; painted first so controls stay on top.
     button(parent, f"{c}_hold", 0, BAR_H, 456, H - BAR_H, bg=CLEAR, border=None, radius=0,
-           pressed_dim=0, events=calls(press="hold_press", release="hold_release",
-                                       cancel="hold_cancel"))
+           pressed_dim=0, events=calls(click="card_open", press="hold_press",
+                                       release="hold_release", cancel="hold_cancel"))
     rect(parent, 28, 53, 8, 8, WORK, radius=4, name=f"{c}_dot", color_bind=True)
     color_variants(parent, f"{c}_word", 44, 45, 320, 24, STATE_COLORS, size=17)
     label(parent, 28, 72, 420, 22, "", size=15, color=INK2, name=f"{c}_meta", bind=True,
@@ -446,6 +452,52 @@ def card_page(parent, i):
     ok = group(f"{d}_seen", f"{d}_seen_ok", 0, 0, 100, 40, hidden=True, bg=INK1)
     ok["radius"] = 20
     label(f"{d}_seen_ok", 0, 8, 100, 24, tr("✓ 已读", "✓ Read"), size=16, color=BG, align="center")
+
+
+def open_card_page(parent, i):
+    """One recycled page of the open card view. Page 0 carries the card's
+    question on top; later pages are response only. The logic chooses which
+    header to show and where the response starts."""
+    o = f"op{i}"
+    head = f"{o}_head"
+    group(parent, head, 0, 0, W, H, hidden=True)
+    rect(head, 28, 53, 8, 8, WORK, radius=4, name=f"{o}_dot", color_bind=True)
+    label(head, 44, 45, 320, 24, "", size=17, color=INK2, name=f"{o}_word", bind=True)
+    label(head, 28, 72, 420, 22, "", size=15, color=INK2, name=f"{o}_meta", bind=True,
+          ellipsis=True)
+    label(head, 28, 96, 420, 86, "", size=26, name=f"{o}_title", bind=True)
+    rect(head, 28, 186, 420, 1, LINE)
+    label(head, 28, 194, 400, 24, "", font=MONO, size=17, color=FAIL, name=f"{o}_err",
+          bind=True, ellipsis=True)
+    reply = f"{o}_reply"
+    group(parent, reply, 0, 198, 456, 380, vis=False)
+    objects[-1]["y"] = {"default": 198, "min": 48, "max": 224}
+    rect(reply, 28, 0, 420, 20, PANEL, radius=10, name=f"{o}_panel", dyn_y=(0, 380),
+         dyn_h=(1, 380), hidden=True, visible_bind=True)
+    rect(reply, 30, 0, 3, 20, EDGE, radius=1, name=f"{o}_rule", dyn_y=(0, 380), dyn_h=(1, 380),
+         hidden=True, visible_bind=True)
+    label(reply, 40, 0, 396, 380, "", font=MONO, size=17, color=CODE, name=f"{o}_code",
+          bind=True, dyn_y=(0, 380))
+    for set_name, dy in OPEN_SETS.items():
+        for ink, color in MD_INKS.items():
+            label(reply, 28, dy, 440, 380, "", size=OPEN_SIZE, color=color,
+                  name=f"{o}_{set_name}{ink}", bind=True, charset=MD_CHARSET)
+
+
+def open_page(parent):
+    under(parent, {"type": "page_flow", "name": "open_pages", "x": 0, "y": 0, "w": W, "h": H,
+                   "page_count": OPEN_PAGES, "selected": 0, "axis": "vertical", "cyclic": True,
+                   "bar_height": 0, "pages": [f"op{i}" for i in range(OPEN_PAGES)]})
+    for i in range(OPEN_PAGES):
+        under("open_pages", {"type": "layer", "name": f"op{i}", "x": 0, "y": H * i, "w": W, "h": H,
+                             "bg_color": BG})
+        open_card_page(f"op{i}", i)
+    # Vertical page dots, like the cards rail on the deck.
+    for i in range(FLEET_DOTS):
+        rect(parent, 464, H, 6, 6, SEEN, radius=3, name=f"open_rail{i}", dyn_y=(0, H),
+             color_bind=True)
+    rect(parent, 461, 237, 12, 12, CLEAR, radius=6, name="open_rail_cursor", border=INK1, border_w=2,
+         dyn_y=(0, H))
 
 
 def deck_page(parent):
@@ -906,14 +958,15 @@ def build() -> dict:
     objects.clear()
     texts.clear()
     under(None, {"type": "page_flow", "name": "screens", "x": 0, "y": 0, "w": W, "h": H,
-                 "page_count": 3, "selected": 1, "axis": "horizontal", "bar_height": 0,
-                 "pages": ["usage", "home", "deck"]})
-    for k, page in enumerate(("usage", "home", "deck")):
+                 "page_count": 4, "selected": 2, "axis": "horizontal", "bar_height": 0,
+                 "pages": ["usage", "deck", "home", "open"]})
+    for k, page in enumerate(("usage", "deck", "home", "open")):
         under("screens", {"type": "layer", "name": page, "x": W * k, "y": 0, "w": W, "h": H,
                           "bg_color": BG})
     usage_page("usage")
-    home_page("home")
     deck_page("deck")
+    home_page("home")
+    open_page("open")
     status_pages()
     hold_overlay()
     banner()
@@ -1002,6 +1055,26 @@ def rust_tables() -> str:
         cost: {b(c + '_done_cost')},
         seen_ok: {b(c + '_done_seen_ok_vis')},
     }},""")
+    opens = []
+    for i in range(OPEN_PAGES):
+        o = f"op{i}"
+        reply_labels = ", ".join("[" + ", ".join(run(f"{o}_{st}{ink}") for ink in MD_INKS) + "]"
+                                 for st in OPEN_SETS)
+        opens.append(f"""    OpenPage {{
+        head: {b(o + '_head_vis')},
+        dot: {b(o + '_dot')},
+        word: {b(o + '_word')},
+        meta: {b(o + '_meta')},
+        title: {b(o + '_title')},
+        err: {b(o + '_err')},
+        reply: Reply {{
+            key: {k(o + '_reply')},
+            labels: [{reply_labels}],
+            code: {run(o + '_code')},
+            panel: {band(o + '_panel')},
+            rule: {band(o + '_rule')},
+        }},
+    }},""")
     columns = "\n".join(
         f"    UsageColumn {{ head: {b(f'uc{c}_head')}, name: {b(f'uc{c}_name')}, "
         f"pct: {b(f'uc{c}_pct')}, reset: {b(f'uc{c}_reset')} }},"
@@ -1014,6 +1087,8 @@ def rust_tables() -> str:
                           for i in range(FLEET_DOTS))
     rail_dots = ", ".join(f"Dot {{ key: {k(f'rail{i}')}, color: {b(f'rail{i}')} }}"
                           for i in range(FLEET_DOTS))
+    open_rail_dots = ", ".join(f"Dot {{ key: {k(f'open_rail{i}')}, color: {b(f'open_rail{i}')} }}"
+                               for i in range(FLEET_DOTS))
     wifi_rows = "\n".join(
         f"    WifiRow {{ vis: {b(f'wf_row{i}_vis')}, name: {b(f'wf_name{i}')}, "
         f"meta: {b(f'wf_meta{i}')}, bars: [{', '.join(b(f'wf_sig{i}_{j}') for j in range(3))}] }},"
@@ -1100,6 +1175,18 @@ pub struct Reply {{
     pub rule: Band,
 }}
 
+/// One recycled page of the open card view.
+#[derive(Clone, Copy)]
+pub struct OpenPage {{
+    pub head: Bind,
+    pub dot: Bind,
+    pub word: Bind,
+    pub meta: Bind,
+    pub title: Bind,
+    pub err: Bind,
+    pub reply: Reply,
+}}
+
 /// One column of the usage page: multi-line labels on one grid.
 #[derive(Clone, Copy)]
 pub struct UsageColumn {{
@@ -1139,6 +1226,10 @@ pub const CARDS: [Card; {CARDS}] = [
 {chr(10).join(cards)}
 ];
 
+pub const OPEN_PAGES: [OpenPage; {OPEN_PAGES}] = [
+{chr(10).join(opens)}
+];
+
 pub const USAGE_COLUMNS: [UsageColumn; {len(USAGE_COLS)}] = [
 {columns}
 ];
@@ -1148,6 +1239,7 @@ pub const USAGE_BARS: [UsageBar; {USAGE_ROWS}] = [
 
 pub const HOME_DOTS: [Dot; {FLEET_DOTS}] = [{home_dots}];
 pub const RAIL_DOTS: [Dot; {FLEET_DOTS}] = [{rail_dots}];
+pub const OPEN_RAIL_DOTS: [Dot; {FLEET_DOTS}] = [{open_rail_dots}];
 pub const HOME_WORD: [Variant; VARIANTS] = {variants('home_word')};
 pub const WIFI_ROWS: [WifiRow; {WIFI_ROWS}] = [
 {wifi_rows}

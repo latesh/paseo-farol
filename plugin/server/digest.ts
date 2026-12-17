@@ -4,7 +4,7 @@ import type { Agent, Ask, BoardSettings, Fuel, Snapshot, State, Window } from ".
 import { PROTOCOL_VERSION, STATES } from "../shared/protocol";
 import type { Settings } from "../shared/settings";
 import type { Live } from "./live";
-import { BODY_MAX, farolMarkdown } from "./markdown";
+import { BODY_MAX, FULL_BODY_MAX, farolMarkdown } from "./markdown";
 import { type ModelDirectory, modelLabelFor } from "./models";
 import { clip, epochMs, formatCost, tzOffsetMinutes } from "./text";
 
@@ -270,6 +270,10 @@ function digestAgent(entry: Entry, input: DigestInput, focused: boolean): Agent 
   if ((state === "done" || state === "fail" || state === "seen") && input.settings.replyPreview) {
     const body = farolMarkdown(live?.reply, BODY_MAX);
     if (body) out.body = body;
+    if (focused) {
+      const full = farolMarkdown(live?.reply, FULL_BODY_MAX);
+      if (full && full !== body) out.fullBody = full;
+    }
   }
   return out;
 }

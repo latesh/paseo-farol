@@ -91,6 +91,9 @@ pub struct Agent {
     /// Preview of the last reply (done) or what happened (fail).
     #[serde(default)]
     pub body: String,
+    /// Focused cards: the whole last reply in Farol markdown (newer plugins).
+    #[serde(default, rename = "fullBody")]
+    pub full_body: String,
     #[serde(default)]
     pub error: Option<String>,
     /// The plugin can stop this agent's turn.

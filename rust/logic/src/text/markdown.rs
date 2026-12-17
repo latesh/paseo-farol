@@ -21,22 +21,64 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use super::{advance, break_lines, measure};
+use super::{advance_ex, break_lines_ex, measure_ex};
 
-/// Body text size, px (Noto Sans SC), and GSP's line pitch for it.
+/// The card preview's typography (the open card uses [`OPEN`]).
 pub const SIZE: u32 = 19;
 pub const LINE: i32 = 29;
-/// Code: Geist Mono size, GSP's pitch for it, the panel's padding and the
-/// text's inset.
 pub const CODE_SIZE: u32 = 15;
 pub const CODE_LINE: i32 = 21;
 pub const CODE_PAD: i32 = 7;
 pub const CODE_X: i32 = 12;
-/// Geist Mono's advance: 600 units of 1000.
-const MONO_ADVANCE_PERMILLE: u32 = 600;
-/// List gutter per level; a quote's text inset (its rule sits left of it).
 const GUTTER: i32 = 24;
 const QUOTE_X: i32 = 16;
+
+/// A reply's typography and geometry; GSP draws multi-line labels on the
+/// font's line pitch, so `line` and `code_line` match the scene's labels.
+#[derive(Clone, Copy, Debug)]
+pub struct Style {
+    pub size: u32,
+    pub line: i32,
+    pub code_size: u32,
+    pub code_line: i32,
+    pub code_pad: i32,
+    pub code_x: i32,
+    pub gutter: i32,
+    pub quote_x: i32,
+    /// Body labels use baked ASCII glyphs (rounded advances), false when the
+    /// dynamic font draws them (the open view).
+    pub baked: bool,
+}
+
+/// The small reply preview on a finished card.
+pub const CARD: Style = Style {
+    size: SIZE,
+    line: LINE,
+    code_size: CODE_SIZE,
+    code_line: CODE_LINE,
+    code_pad: CODE_PAD,
+    code_x: CODE_X,
+    gutter: GUTTER,
+    quote_x: QUOTE_X,
+    baked: true,
+};
+
+/// The open card's larger response text (22/34 body, 17/24 code). It reuses
+/// the baked font sizes the rest of the scene already carries.
+pub const OPEN: Style = Style {
+    size: 22,
+    line: 34,
+    code_size: 17,
+    code_line: 24,
+    code_pad: 8,
+    code_x: 12,
+    gutter: 26,
+    quote_x: 16,
+    baked: true,
+};
+
+/// Geist Mono's advance: 600 units of 1000.
+const MONO_ADVANCE_PERMILLE: u32 = 600;
 const BULLETS: [&str; 2] = ["•", "–"];
 /// Non-ASCII characters the Geist Mono subset carries (tools/fonts/build_fonts.py LATIN).
 const MONO_EXTRA: &str = "·•…–—‘’“”′″°×÷±−→←↑↓›‹«»€£¥©®™§¶†‡№";
@@ -49,6 +91,10 @@ pub const SETS: usize = 2;
 /// The y of half-line `p`: even halves are set A's lines, odd ones set B's.
 pub const fn half_y(p: i32) -> i32 {
     p * LINE / 2
+}
+
+const fn half_y_of(p: i32, line: i32) -> i32 {
+    p * line / 2
 }
 
 /// The label a run is drawn by, within its set.
@@ -111,8 +157,13 @@ pub struct Layout {
 
 impl Layout {
     /// The text of each label: `[set][ink]`, lines joined with `\n`, each
-    /// run moved to its x with spaces.
+    /// run moved to its x with spaces (card preview size).
     pub fn labels(&self) -> [[String; INKS]; SETS] {
+        self.labels_for(&CARD)
+    }
+
+    /// [`Layout::labels`] for a typography and its baked/dynamic advances.
+    pub fn labels_for(&self, style: &Style) -> [[String; INKS]; SETS] {
         let mut out: [[String; INKS]; SETS] = Default::default();
         for (set, inks) in out.iter_mut().enumerate() {
             for (ink, text) in inks.iter_mut().enumerate() {
@@ -133,9 +184,9 @@ impl Layout {
                         line += 1;
                         pen = 0;
                     }
-                    pad(text, r.x64.saturating_sub(pen));
+                    pad(text, r.x64.saturating_sub(pen), style);
                     text.push_str(&r.text);
-                    pen = r.x64 + measure(&r.text, SIZE);
+                    pen = r.x64 + measure_ex(&r.text, style.size, style.baked);
                 }
             }
         }
@@ -145,8 +196,12 @@ impl Layout {
 
 /// Appends blanks about `gap` (1/64 px) wide: never more than a quarter
 /// pixel short, as little over as spaces and en spaces allow.
-fn pad(out: &mut String, gap: u32) {
-    let (space, en) = (advance(SPACE, SIZE), advance(EN_SPACE, SIZE));
+fn pad(out: &mut String, gap: u32, style: &Style) {
+    let size = style.size;
+    let (space, en) = (
+        advance_ex(SPACE, size, style.baked),
+        advance_ex(EN_SPACE, size, style.baked),
+    );
     let want = gap.saturating_sub(16);
     if want == 0 {
         return;
@@ -460,6 +515,7 @@ enum Last {
 
 struct Placer<'a> {
     frame: &'a Frame,
+    style: Style,
     out: Layout,
     /// The next free half-line.
     end: i32,
@@ -480,14 +536,16 @@ impl Placer<'_> {
         runs: &[(String, Ink)],
         marker: Option<(u32, &str)>,
     ) -> bool {
-        let y = half_y(half);
-        if !self.fits(y, LINE) {
+        let y = half_y_of(half, self.style.line);
+        if !self.fits(y, self.style.line) {
             return false;
         }
+        let size = self.style.size;
+        let baked = self.style.baked;
         let place = |out: &mut Layout, ink: Ink, x64: u32, text: &str| {
             // A run starts at its first visible character.
             let body = text.trim_start();
-            let x64 = x64 + measure(&text[..text.len() - body.len()], SIZE);
+            let x64 = x64 + measure_ex(&text[..text.len() - body.len()], size, baked);
             if !body.is_empty() {
                 out.runs.push(Run {
                     ink,
@@ -506,22 +564,24 @@ impl Placer<'_> {
         let mut at = x;
         for (text, ink) in runs {
             place(&mut self.out, *ink, at, text);
-            at += measure(text, SIZE);
+            at += measure_ex(text, size, baked);
         }
         self.last = Some(Last::Runs { first });
-        self.out.height = y + LINE;
+        self.out.height = y + self.style.line;
         true
     }
 
     /// Ends the last line placed with `…`, shortening it to make room.
     fn ellipsis(&mut self) {
         self.out.clipped = true;
+        let size = self.style.size;
+        let baked = self.style.baked;
         match self.last {
             Some(Last::Runs { first }) => {
                 let limit = self.frame.width * 64;
                 let runs = &mut self.out.runs;
-                let dots = advance('…', SIZE);
-                let end = |runs: &[Run]| runs.last().map_or(0, |r| r.x64 + measure(&r.text, SIZE));
+                let dots = advance_ex('…', size, baked);
+                let end = |runs: &[Run]| runs.last().map_or(0, |r| r.x64 + measure_ex(&r.text, size, baked));
                 while runs.len() > first && end(&runs[first..]) + dots > limit {
                     let last = runs.last_mut().expect("len > first");
                     last.text.pop();
@@ -536,7 +596,7 @@ impl Placer<'_> {
                 }
             }
             Some(Last::Code) => {
-                let max = code_chars(self.frame.width);
+                let max = code_chars(self.frame.width, &self.style);
                 if let Some(line) = self.out.code.as_mut().and_then(|c| c.lines.last_mut()) {
                     while line.chars().count() + 1 > max {
                         line.pop();
@@ -553,20 +613,21 @@ impl Placer<'_> {
     /// A paragraph, heading, item or quote from half-line `top`; false when
     /// it was cut short.
     fn text(&mut self, kind: &Kind, text: &str, top: i32) -> bool {
+        let st = self.style;
         let px = |v: i32| v.max(0) as u32 * 64;
         let (x, marker) = match kind {
             Kind::Item(depth, number) => {
-                let base = i32::from(*depth) * GUTTER;
+                let base = i32::from(*depth) * st.gutter;
                 let mark = number
                     .as_ref()
                     .map_or(String::from(BULLETS[usize::from(*depth).min(1)]), |n| {
                         alloc::format!("{n}.")
                     });
-                let w = measure(&mark, SIZE).div_ceil(64) as i32;
+                let w = measure_ex(&mark, st.size, st.baked).div_ceil(64) as i32;
                 let gutter = if number.is_some() {
-                    GUTTER.max(w + 8)
+                    st.gutter.max(w + 8)
                 } else {
-                    GUTTER
+                    st.gutter
                 };
                 // Numbers right-align in the gutter; bullets sit near its start.
                 let mx = if number.is_some() {
@@ -576,7 +637,7 @@ impl Placer<'_> {
                 };
                 (base + gutter, Some((px(mx), mark)))
             }
-            Kind::Quote => (QUOTE_X, None),
+            Kind::Quote => (st.quote_x, None),
             _ => (0, None),
         };
         let ink = |strong: bool| match (kind, strong) {
@@ -587,7 +648,7 @@ impl Placer<'_> {
         let spans = inline(text);
         let pieces: Vec<(&str, Ink)> = spans.iter().map(|(t, s)| (t.as_str(), ink(*s))).collect();
         let limit = (self.frame.width as i32 - x).max(1) as u32 * 64;
-        let lines = break_lines(&pieces, SIZE, limit);
+        let lines = break_lines_ex(&pieces, st.size, limit, st.baked);
         let mut placed = 0;
         for (k, line) in lines.iter().enumerate() {
             let half = top + 2 * k as i32;
@@ -602,10 +663,10 @@ impl Placer<'_> {
             self.end = half + 2;
         }
         if *kind == Kind::Quote && placed > 0 && self.out.rule.is_none() {
-            let y = half_y(top);
+            let y = half_y_of(top, st.line);
             self.out.rule = Some(Band {
                 y: y + 4,
-                h: placed * LINE - 8,
+                h: placed * st.line - 8,
             });
         }
         placed == lines.len() as i32
@@ -617,31 +678,32 @@ impl Placer<'_> {
         if self.out.code.is_some() {
             return false;
         }
-        let y = half_y(top);
-        let width = (self.frame.width as i32 - 2 * CODE_X).max(0) as u32;
+        let st = self.style;
+        let y = half_y_of(top, st.line);
+        let width = (self.frame.width as i32 - 2 * st.code_x).max(0) as u32;
         let mut lines = Vec::new();
         let mut complete = true;
         for src in text.split('\n') {
-            let line_y = y + CODE_PAD + lines.len() as i32 * CODE_LINE;
-            if !self.fits(line_y, CODE_LINE + CODE_PAD) {
+            let line_y = y + st.code_pad + lines.len() as i32 * st.code_line;
+            if !self.fits(line_y, st.code_line + st.code_pad) {
                 complete = false;
                 break;
             }
-            lines.push(code_line(src, width));
+            lines.push(code_line(src, width, &st));
         }
         if lines.is_empty() {
             return false;
         }
-        let h = lines.len() as i32 * CODE_LINE + 2 * CODE_PAD;
+        let h = lines.len() as i32 * st.code_line + 2 * st.code_pad;
         self.out.code = Some(Code {
-            y: y + CODE_PAD,
+            y: y + st.code_pad,
             lines,
         });
         self.out.panel = Some(Band { y, h });
         self.out.height = y + h;
         self.last = Some(Last::Code);
         // The next block starts on the half-line grid below the panel.
-        self.end = ((y + h) * 2 + LINE - 1) / LINE;
+        self.end = ((y + h) * 2 + st.line - 1) / st.line;
         complete
     }
 }
@@ -651,20 +713,20 @@ fn mono(ch: char) -> bool {
 }
 
 /// Monospaced characters that fit on a code line.
-fn code_chars(width: u32) -> usize {
-    let advance = CODE_SIZE * MONO_ADVANCE_PERMILLE / 1000;
-    ((width as i32 - 2 * CODE_X).max(0) as u32 / advance.max(1)) as usize
+fn code_chars(width: u32, style: &Style) -> usize {
+    let advance = style.code_size * MONO_ADVANCE_PERMILLE / 1000;
+    ((width as i32 - 2 * style.code_x).max(0) as u32 / advance.max(1)) as usize
 }
 
 /// A code line cut to `width` px: Geist Mono advances, and the body font's
 /// for what Geist Mono lacks (GSP draws those from the fallback font).
-fn code_line(src: &str, width: u32) -> String {
+fn code_line(src: &str, width: u32, style: &Style) -> String {
     let limit = width * 64;
     let w = |ch: char| {
         if mono(ch) {
-            CODE_SIZE * MONO_ADVANCE_PERMILLE * 64 / 1000
+            style.code_size * MONO_ADVANCE_PERMILLE * 64 / 1000
         } else {
-            advance(ch, CODE_SIZE)
+            advance_ex(ch, style.code_size, false)
         }
     };
     let total: u32 = src.chars().map(w).sum();
@@ -687,8 +749,14 @@ fn code_line(src: &str, width: u32) -> String {
 /// Lays `md` out in `frame`: runs on the label sets' lines, the code label,
 /// its panel and a quote rule, from the top-left of the reply's area.
 pub fn layout(md: &str, frame: &Frame) -> Layout {
+    layout_with(md, frame, CARD)
+}
+
+/// [`layout`] with an explicit typography.
+pub fn layout_with(md: &str, frame: &Frame, style: Style) -> Layout {
     let mut p = Placer {
         frame,
+        style,
         out: Layout::default(),
         end: 0,
         last: None,
@@ -721,9 +789,267 @@ pub fn layout(md: &str, frame: &Frame) -> Layout {
     p.out
 }
 
+/// A wrapped line of one text block, ready to place on any page.
+struct WrappedLine {
+    x64: u32,
+    marker: Option<(u32, String)>,
+    runs: Vec<(String, Ink)>,
+}
+
+/// The block gap in half-lines (same rule as the preview).
+fn gap_half(prev: Option<&Kind>, next: &Kind) -> i32 {
+    match (prev, next) {
+        (None, _) => 0,
+        (Some(Kind::Item(..)), Kind::Item(..)) => 0,
+        (_, Kind::Heading) => 2,
+        _ => 1,
+    }
+}
+
+fn wrap_block(kind: &Kind, text: &str, width: u32, st: &Style) -> Vec<WrappedLine> {
+    let px = |v: i32| v.max(0) as u32 * 64;
+    let (x, marker) = match kind {
+        Kind::Item(depth, number) => {
+            let base = i32::from(*depth) * st.gutter;
+            let mark = number
+                .as_ref()
+                .map_or(String::from(BULLETS[usize::from(*depth).min(1)]), |n| {
+                    alloc::format!("{n}.")
+                });
+            let w = measure_ex(&mark, st.size, st.baked).div_ceil(64) as i32;
+            let gutter = if number.is_some() {
+                st.gutter.max(w + 8)
+            } else {
+                st.gutter
+            };
+            let mx = if number.is_some() {
+                base + gutter - 6 - w
+            } else {
+                base + 3
+            };
+            (base + gutter, Some((px(mx), mark)))
+        }
+        Kind::Quote => (st.quote_x, None),
+        _ => (0, None),
+    };
+    let ink = |strong: bool| match (kind, strong) {
+        (Kind::Heading, _) | (Kind::Para | Kind::Item(..), true) => Ink::Strong,
+        (Kind::Quote, true) | (Kind::Para | Kind::Item(..), false) => Ink::Normal,
+        _ => Ink::Dim,
+    };
+    let spans = inline(text);
+    let pieces: Vec<(&str, Ink)> = spans.iter().map(|(t, s)| (t.as_str(), ink(*s))).collect();
+    let limit = (width as i32 - x).max(1) as u32 * 64;
+    let lines = break_lines_ex(&pieces, st.size, limit, st.baked);
+    lines
+        .into_iter()
+        .enumerate()
+        .map(|(k, line)| WrappedLine {
+            x64: px(x),
+            marker: marker.as_ref().filter(|_| k == 0).cloned(),
+            runs: line,
+        })
+        .collect()
+}
+
+fn place_wline(page: &mut Layout, line: &WrappedLine, half: i32, st: &Style) {
+    let y = half_y_of(half, st.line);
+    let size = st.size;
+    let baked = st.baked;
+    let place = |out: &mut Layout, ink: Ink, x64: u32, text: &str| {
+        let body = text.trim_start();
+        let x64 = x64 + measure_ex(&text[..text.len() - body.len()], size, baked);
+        if !body.is_empty() {
+            out.runs.push(Run {
+                ink,
+                x: (x64 / 64) as i32,
+                y,
+                text: String::from(body),
+                x64,
+                half,
+            });
+        }
+    };
+    if let Some((mx, mark)) = &line.marker {
+        place(page, Ink::Dim, *mx, mark);
+    }
+    let mut at = line.x64;
+    for (text, ink) in &line.runs {
+        place(page, *ink, at, text);
+        at += measure_ex(text, size, baked);
+    }
+    page.height = page.height.max(y + st.line);
+}
+
+fn page_has_content(page: &Layout) -> bool {
+    !page.runs.is_empty() || page.code.is_some() || page.panel.is_some() || page.rule.is_some()
+}
+
+/// Splits `md` into pages that each fit `frame` with `style`, keeping blocks
+/// and code lines whole where possible and continuing long blocks across pages.
+/// The result always has at least one page.
+pub fn paginate(md: &str, frame: &Frame, style: &Style) -> Vec<Layout> {
+    paginate_with_heights(md, frame, style, frame.height)
+}
+
+/// [`paginate`] with a different height for the first page (an open card's
+/// first page keeps the question header; later pages are response only).
+pub fn paginate_with_heights(
+    md: &str,
+    frame: &Frame,
+    style: &Style,
+    first_height: i32,
+) -> Vec<Layout> {
+    let st = *style;
+    let page_height = |pages_so_far: usize| {
+        if pages_so_far == 0 {
+            first_height
+        } else {
+            frame.height
+        }
+    };
+    let mut pages: Vec<Layout> = Vec::new();
+    let mut page = Layout::default();
+    let mut end: i32 = 0;
+    let mut prev: Option<Kind> = None;
+    let flush = |pages: &mut Vec<Layout>, page: &mut Layout| {
+        if page_has_content(page) {
+            pages.push(core::mem::take(page));
+        } else {
+            *page = Layout::default();
+        }
+    };
+    for block in &parse(md) {
+        match &block.kind {
+            Kind::Code => {
+                let width = (frame.width as i32 - 2 * st.code_x).max(0) as u32;
+                let all: Vec<String> = block
+                    .text
+                    .split('\n')
+                    .map(|line| code_line(line, width, &st))
+                    .collect();
+                let mut idx = 0;
+                while idx < all.len() {
+                    if page.code.is_some() {
+                        flush(&mut pages, &mut page);
+                        end = 0;
+                        prev = None;
+                    }
+                    let gap = if page_has_content(&page) {
+                        gap_half(prev.as_ref(), &block.kind)
+                    } else {
+                        0
+                    };
+                    let top = end + gap;
+                    let y = half_y_of(top, st.line);
+                    let room = page_height(pages.len()) - y - 2 * st.code_pad;
+                    if room < st.code_line && page_has_content(&page) {
+                        flush(&mut pages, &mut page);
+                        end = 0;
+                        prev = None;
+                        continue;
+                    }
+                    let max_lines = ((room / st.code_line).max(1)) as usize;
+                    let take = (all.len() - idx).min(max_lines);
+                    let lines = all[idx..idx + take].to_vec();
+                    let h = lines.len() as i32 * st.code_line + 2 * st.code_pad;
+                    page.code = Some(Code {
+                        y: y + st.code_pad,
+                        lines,
+                    });
+                    page.panel = Some(Band { y, h });
+                    page.height = page.height.max(y + h);
+                    end = ((y + h) * 2 + st.line - 1) / st.line;
+                    idx += take;
+                    if idx < all.len() {
+                        flush(&mut pages, &mut page);
+                        end = 0;
+                        prev = None;
+                    } else {
+                        prev = Some(block.kind.clone());
+                    }
+                }
+            }
+            kind => {
+                if matches!(kind, Kind::Quote) && page.rule.is_some() && page_has_content(&page) {
+                    flush(&mut pages, &mut page);
+                    end = 0;
+                    prev = None;
+                }
+                let wrapped = wrap_block(kind, &block.text, frame.width, &st);
+                let mut li = 0;
+                let mut quote_start: Option<i32> = None;
+                while li < wrapped.len() {
+                    let cap = page_height(pages.len());
+                    let gap = if page_has_content(&page) {
+                        if li == 0 {
+                            gap_half(prev.as_ref(), kind)
+                        } else {
+                            0
+                        }
+                    } else {
+                        0
+                    };
+                    let mut top = end + gap;
+                    let mut placed = false;
+                    while li < wrapped.len() {
+                        let y = half_y_of(top, st.line);
+                        if y + st.line > cap {
+                            break;
+                        }
+                        place_wline(&mut page, &wrapped[li], top, &st);
+                        if matches!(kind, Kind::Quote) {
+                            let start = *quote_start.get_or_insert(y);
+                            let bottom = y + st.line;
+                            page.rule = Some(Band {
+                                y: start + 4,
+                                h: (bottom - start - 8).max(1),
+                            });
+                        }
+                        end = top + 2;
+                        top = end;
+                        li += 1;
+                        placed = true;
+                    }
+                    if li < wrapped.len() {
+                        flush(&mut pages, &mut page);
+                        end = 0;
+                        prev = None;
+                        quote_start = None;
+                        if !placed {
+                            // A single line taller than the page: place it anyway
+                            // rather than loop forever (the scene cannot happen with
+                            // the configured styles, but keeps the splitter total).
+                            let y = 0;
+                            place_wline(&mut page, &wrapped[li], 0, &st);
+                            if matches!(kind, Kind::Quote) {
+                                page.rule = Some(Band {
+                                    y: 4,
+                                    h: (st.line - 8).max(1),
+                                });
+                            }
+                            page.height = page.height.max(y + st.line);
+                            end = 2;
+                            li += 1;
+                        }
+                    } else {
+                        prev = Some(kind.clone());
+                    }
+                }
+            }
+        }
+    }
+    flush(&mut pages, &mut page);
+    if pages.is_empty() {
+        pages.push(Layout::default());
+    }
+    pages
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text::{advance, measure};
 
     const BTC: &str = "比特币现在约 **76,878 USDT**（Binance BTCUSDT 现货）。\n\n- **24 小时涨跌：** −1,017 USDT（−1.31%）\n- **24 小时区间：** 最低 76,705，最高 78,878\n- **24 小时成交量：** 约 12,570 BTC，成交额约 9.79 亿 USDT\n- **盘口：** 买一 76,878.00，卖一 76,878.01\n\n现价离今天的最低点很近，只高出约 173。";
 
@@ -960,7 +1286,7 @@ mod tests {
         );
         let code = l.code.as_ref().unwrap();
         assert!(code.lines[0].ends_with('…'));
-        assert!(code.lines[0].chars().count() <= code_chars(420));
+        assert!(code.lines[0].chars().count() <= code_chars(420, &crate::text::markdown::CARD));
         assert!(l.clipped);
     }
 

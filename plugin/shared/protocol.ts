@@ -43,6 +43,8 @@ export const AgentSchema = z.object({
   cost: z.string().optional(),
   ask: AskSchema.optional(),
   body: z.string().optional(),
+  /** Focused card: the whole last reply (Farol markdown), when longer than `body`. */
+  fullBody: z.string().optional(),
   error: z.string().optional(),
   stoppable: z.boolean().optional(),
   /** The running turn's id; a board's stop names it so only that turn stops. */

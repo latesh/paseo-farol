@@ -126,16 +126,15 @@ def option_y(j: int) -> int:
 
 def flow_home(s: Sim) -> None:
     s.shot("1-home")
-    s.drag(420, 300, 60, 300)
-    s.expect("swipe left reaches the deck", s.page("screens") == 2)
+    s.drag(60, 300, 420, 300)
+    s.expect("swipe right reaches the deck", s.page("screens") == 1)
     s.shot("2-deck-first")
     s.drag(240, 380, 240, 100)
     s.shot("3-deck-second")
     s.drag(240, 380, 240, 100)
     s.shot("4-deck-third")
     s.drag(60, 300, 420, 300)
-    s.drag(60, 300, 420, 300)
-    s.expect("two swipes right reach usage", s.page("screens") == 0)
+    s.expect("swipe right reaches usage", s.page("screens") == 0)
     bars = sum(s.visible(f"ub{i}") for i in range(12))
     s.expect("usage shows all twelve windows", bars == 12)
     s.shot("5-usage")
@@ -148,9 +147,9 @@ def flow_home(s: Sim) -> None:
 def flow_answer(s: Sim) -> None:
     s.shot("1-home-call")
     s.expect("the lamp asks for attention", s.visible("home_word_call"))
-    s.tap(240, 206)
+    s.drag(60, 300, 420, 300)
     s.frames(30)
-    s.expect("tapping the lamp opens the deck", s.page("screens") == 2)
+    s.expect("swiping right reaches the deck", s.page("screens") == 1)
     s.shot("2-question")
     s.call("feed_pointer", {"x": 238, "y": option_y(0), "pressed": True})
     s.ms(250)
@@ -166,7 +165,7 @@ def flow_answer(s: Sim) -> None:
 def to_running(s: Sim) -> None:
     """Open the deck on the first running agent: three seconds into the demo
     the deck holds a failed, a finished and then the running cards."""
-    s.drag(420, 300, 60, 300)
+    s.drag(60, 300, 420, 300)
     s.drag(240, 380, 240, 100)
     s.drag(240, 380, 240, 100)
     s.expect("the third card is the running agent", s.visible("c2_run") or s.visible("c0_run")
@@ -214,7 +213,7 @@ def flow_read(s: Sim) -> None:
     """Mark read: the button acknowledges, the card leaves, the deck settles on
     the next card with a note, and the card stays out while the demo still
     reports it."""
-    s.drag(420, 300, 60, 300)
+    s.drag(60, 300, 420, 300)
     s.drag(240, 380, 240, 100)
     before = rail(s)
     s.expect("the second card is a finished one", any_visible(s, "done"))
@@ -227,12 +226,43 @@ def flow_read(s: Sim) -> None:
     s.shot("2-ack")
     s.ms(700)
     s.expect("the card left the deck", rail(s) == before - 1)
-    s.expect("the deck settled on the next card", s.page("screens") == 2 and any_visible(s, "run"))
+    s.expect("the deck settled on the next card", s.page("screens") == 1 and any_visible(s, "run"))
     s.expect("the acknowledgement is gone", not any_visible(s, "done_seen_ok"))
     s.shot("3-next-with-note")
     s.ms(6000)
     s.expect("it stays out while the plugin still reports it", rail(s) == before - 1)
     s.shot("4-later")
+
+
+def flow_open(s: Sim) -> None:
+    """Tap a finished card to read the whole reply, paginate it, then swipe
+    back to the status light."""
+    s.drag(60, 300, 420, 300)
+    s.expect("Cards is in front", s.page("screens") == 1)
+    s.drag(240, 380, 240, 100)
+    s.expect("the second card is a finished one", any_visible(s, "done"))
+    s.shot("1-card")
+    s.tap(240, 120)
+    s.frames(30)
+    s.expect("tapping the card opens it", s.page("screens") == 3)
+    s.expect("the open card shows its question", s.visible("op0_title"))
+    s.shot("2-open-page1")
+    s.drag(240, 380, 240, 100)
+    s.frames(20)
+    s.expect("swiping up turns the response page", s.page("open_pages") == 1)
+    s.expect("later pages drop the question header", not s.visible("op1_title"))
+    s.shot("3-open-page2")
+    s.drag(60, 300, 420, 300)
+    s.frames(30)
+    s.expect("drag right returns to the status light", s.page("screens") == 2)
+    s.shot("4-status-light")
+    s.tap(240, 206)
+    s.frames(30)
+    s.expect("tapping the status light opens the open card", s.page("screens") == 3)
+    s.shot("5-open-from-status")
+    s.drag(60, 300, 420, 300)
+    s.frames(30)
+    s.expect("drag right returns to the status light again", s.page("screens") == 2)
 
 
 def flow_welcome(s: Sim) -> None:
@@ -338,18 +368,18 @@ def flow_compose(s: Sim) -> None:
     s.ms(400)
     s.call("feed_pointer", {"x": 240, "y": 404, "pressed": False})
     s.frames(30)
-    s.expect("holding the bar opens the new session's card", s.page("screens") == 2)
+    s.expect("holding the bar opens the new session's card", s.page("screens") == 1)
     s.shot("6-new-card")
 
 
 def flow_english(s: Sim) -> None:
     s.shot("1-home")
-    s.drag(420, 300, 60, 300)
+    s.drag(60, 300, 420, 300)
     s.shot("2-deck")
     s.drag(240, 6, 240, 380)
     s.frames(20)
     s.shot("3-control")
-    s.expect("the control centre opens", s.page("screens") == 2)
+    s.expect("the control centre opens", s.page("screens") == 1)
 
 
 def flow_welcome_en(s: Sim) -> None:
@@ -380,6 +410,7 @@ FLOWS = {
     "answer": (flow_answer, {"FAROL_SIM": "demo", "FAROL_SIM_T": "13000"}),
     "stop": (flow_stop, {"FAROL_SIM": "demo", "FAROL_SIM_T": "3000"}),
     "cancel": (flow_cancel, {"FAROL_SIM": "demo", "FAROL_SIM_T": "3000"}),
+    "open": (flow_open, {"FAROL_SIM": "demo", "FAROL_SIM_T": "3000"}),
     "welcome": (flow_welcome, {"FAROL_SIM": "welcome"}),
     "direct": (flow_direct, {"FAROL_SIM": "welcome"}),
     "wifi": (flow_wifi, {"FAROL_SIM": "demo", "FAROL_SIM_T": "3000"}),

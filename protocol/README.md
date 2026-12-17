@@ -103,6 +103,7 @@ Paseo times plugin RPCs out after 30 s. A plugin error reaches the board as `rpc
 | `cost` | Cost of the last turn, on finished cards. |
 | `ask` | `call` cards: `{ kind, requestId, text, options }`, `kind` one of question, permission, plan. `choice` indexes `options`. Permissions and plans without their own actions offer allow/deny and approve/keep planning. |
 | `body` | Finished, failed and read cards: the start of the last reply in [Farol markdown](#reply-bodies), when reply preview is on. |
+| `fullBody` | Focused finished, failed and read cards: the whole last reply in Farol markdown when it is longer than `body` (newer plugins). |
 | `error` | Failed cards: Paseo's last error. |
 | `stoppable` | Working cards, when the plugin can run `paseo stop`. |
 | `turn` | Working cards: the running turn's id, which a stop names. |
@@ -126,7 +127,8 @@ Paseo times plugin RPCs out after 30 s. A plugin error reaches the board as `rpc
 - Inline: only `**strong**`, always balanced. Every other `*` is literal.
 - What the plugin maps: emphasis to plain text, inline code and `__x__` to strong, links to their text, images to their alt text, tables to one line per row with cells joined by ` · ` (the header row strong), `*`/`+` bullets to `- `, deeper nesting to one level, task boxes to `✓`. Rules, HTML tags and link definitions go; entities are decoded.
 - Characters: emoji with a text equivalent become it (✅ ✓, ❌ ✗, ⚠️ !); other emoji are dropped. `−` (U+2212) stays.
-- At most about 320 characters, markup included. A longer reply is cut at a block, line or word boundary and ends in `…`. A cut inside a code block puts `…` as its last line, before the closing fence.
+- `body` is at most about 320 characters, markup included. A longer reply is cut at a block, line or word boundary and ends in `…`. A cut inside a code block puts `…` as its last line, before the closing fence.
+- `fullBody` (newer plugins) carries the whole reply for the board's focused card, at most about 12000 characters. Older plugins omit it, and the open card falls back to `body`.
 
 Older firmware shows the text as it is.
 

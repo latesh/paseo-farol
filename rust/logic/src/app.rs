@@ -27,8 +27,10 @@ use compose::Compose;
 pub(crate) use compose::Voice;
 
 /// Pages of the `screens` PageFlow; page 0 is usage.
-pub const HOME: u16 = 1;
-pub const DECK: u16 = 2;
+/// Left-to-right: usage, Cards (deck), status light (home), open card.
+pub const DECK: u16 = 1;
+pub const HOME: u16 = 2;
+pub const OPEN: u16 = 3;
 /// Recycled pages in the `cards` PageFlow.
 pub const SLOTS: usize = 3;
 
@@ -244,6 +246,11 @@ pub struct App {
     pub(crate) slot: u16,
     /// Agent id each card page shows.
     pub(crate) slots: [Option<String>; SLOTS],
+    /// The open card response page in front and which recycled page shows it.
+    pub(crate) open_page: usize,
+    pub(crate) open_slot: u16,
+    pub(crate) open_slots: [Option<usize>; SLOTS],
+    pub(crate) open_count: usize,
     pub(crate) overlay: Overlay,
     pub(crate) press: Option<Press>,
     pub(crate) hold: Option<Hold>,
@@ -338,6 +345,10 @@ impl App {
             deck: 0,
             slot: 0,
             slots: [None, None, None],
+            open_page: 0,
+            open_slot: 0,
+            open_slots: [None, None, None],
+            open_count: 1,
             overlay: Overlay::Welcome,
             press: None,
             hold: None,
@@ -423,6 +434,10 @@ impl App {
         self.press = None;
         self.note = None;
         self.deck = 0;
+        self.open_page = 0;
+        self.open_slot = 0;
+        self.open_slots = [None, None, None];
+        self.open_count = 1;
     }
 
     pub fn is_demo(&self) -> bool {
@@ -449,7 +464,7 @@ impl App {
                 self.touched();
                 self.on_call(action, arg, ui, sys);
             }
-            Event::Settled { key, value } => self.on_settled(key, value, sys),
+            Event::Settled { key, value } => self.on_settled(key, value, ui, sys),
             Event::Touch => self.touched(),
             Event::Link(link) => match link {
                 Link::Opened => {
@@ -778,7 +793,7 @@ impl App {
             return;
         }
         match action {
-            GSP_ACT_ID_LAMP_TAP => self.jump_to_urgent(ui, sys),
+            GSP_ACT_ID_LAMP_TAP => self.open_urgent(ui, sys),
             GSP_ACT_ID_LAMP_LONG => {
                 self.open_compose();
                 self.feel(Haptic::Tick, sys);
@@ -790,6 +805,7 @@ impl App {
                 }
             }
             GSP_ACT_ID_SEEN => self.mark_seen(sys),
+            GSP_ACT_ID_CARD_OPEN => self.open_card(ui, sys),
             GSP_ACT_ID_CC_WIFI => {
                 self.painter
                     .run(ui.set_drawer(gsp::GSP_OBJ_KEY_CC, false, true));
@@ -841,16 +857,35 @@ impl App {
         }
     }
 
-    fn on_settled(&mut self, key: u32, value: u16, sys: &mut impl Sys) {
+    fn on_settled(&mut self, key: u32, value: u16, ui: &mut impl Ui, sys: &mut impl Sys) {
         if key == gsp::GSP_OBJ_KEY_SCREENS {
             if value != self.screen {
                 self.feel(Haptic::Tick, sys);
             }
             self.screen = value;
+            if value == OPEN {
+                self.reset_open();
+                self.painter
+                    .page(ui, gsp::GSP_OBJ_KEY_OPEN_PAGES, 0, false);
+            }
             self.painter.note_page(key, value);
             self.update_focus();
             if self.leaving.as_ref().is_some_and(|lv| lv.moved) {
                 self.finish_leaving();
+            }
+        } else if key == gsp::GSP_OBJ_KEY_OPEN_PAGES {
+            let n = self.open_count.max(1);
+            self.painter.note_page(key, value);
+            if n > 1 && value != self.open_slot {
+                let forward = value == (self.open_slot + 1) % SLOTS as u16;
+                self.open_page = if forward {
+                    (self.open_page + 1) % n
+                } else {
+                    (self.open_page + n - 1) % n
+                };
+                self.open_slot = value;
+                self.fill_open_slots();
+                self.feel(Haptic::Tick, sys);
             }
         } else if key == gsp::GSP_OBJ_KEY_CARDS {
             self.painter.note_page(key, value);
@@ -998,6 +1033,7 @@ impl App {
         self.has_snapshot = true;
         self.last_sync = Some(self.now);
         self.refresh_order(current);
+        self.sync_open();
     }
 
     /// Re-sorts the deck, keeping `current` (an agent id) on screen when it is
@@ -1130,19 +1166,79 @@ impl App {
     }
 
     fn update_focus(&mut self) {
-        let focus = if self.screen == DECK {
+        let focus = if matches!(self.screen, DECK | OPEN) {
             self.current_agent().map(|a| a.id.clone())
         } else {
             None
         };
         let screen = match self.screen {
-            DECK => "deck",
+            DECK | OPEN => "deck",
             HOME => "home",
             _ => "usage",
         };
         if self.demo.is_none() {
             self.session.set_focus(focus.as_deref(), screen);
         }
+    }
+
+    /// Centers the recycled open-card pages on `open_page`.
+    pub(crate) fn fill_open_slots(&mut self) {
+        let n = self.open_count.max(1);
+        let s = usize::from(self.open_slot);
+        let mut slots = [None, None, None];
+        slots[s] = Some(self.open_page % n);
+        slots[(s + 1) % SLOTS] = Some((self.open_page + 1) % n);
+        slots[(s + SLOTS - 1) % SLOTS] = Some((self.open_page + n - 1) % n);
+        self.open_slots = slots;
+    }
+
+    fn reset_open(&mut self) {
+        self.open_page = 0;
+        self.open_slot = 0;
+        self.open_count = self
+            .current_agent()
+            .map(crate::view::open_page_count)
+            .unwrap_or(1)
+            .max(1);
+        self.fill_open_slots();
+    }
+
+    /// Recomputes the focused card's response page count after a snapshot.
+    fn sync_open(&mut self) {
+        if self.screen != OPEN {
+            return;
+        }
+        let n = self
+            .current_agent()
+            .map(crate::view::open_page_count)
+            .unwrap_or(1)
+            .max(1);
+        if n != self.open_count {
+            self.open_count = n;
+            self.open_page = self.open_page.min(n - 1);
+            self.fill_open_slots();
+        }
+    }
+
+    /// Tap on a finished card: open its full response.
+    fn open_card(&mut self, ui: &mut impl Ui, sys: &mut impl Sys) {
+        if self.screen != DECK {
+            return;
+        }
+        let Some(agent) = self.current_agent() else {
+            return;
+        };
+        if crate::view::open_body(agent).is_empty() {
+            return;
+        }
+        self.reset_open();
+        self.screen = OPEN;
+        self.painter
+            .page(ui, gsp::GSP_OBJ_KEY_SCREENS, OPEN, true);
+        self.painter
+            .page(ui, gsp::GSP_OBJ_KEY_OPEN_PAGES, 0, false);
+        self.update_focus();
+        self.feel(Haptic::Tick, sys);
     }
 
     fn jump_to_urgent(&mut self, ui: &mut impl Ui, sys: &mut impl Sys) {
@@ -1160,6 +1256,28 @@ impl App {
         self.painter.page(ui, gsp::GSP_OBJ_KEY_SCREENS, DECK, true);
         self.screen = DECK;
         self.update_focus();
+    }
+
+    /// Tap on the status light: slide right to the most urgent card's open view.
+    fn open_urgent(&mut self, ui: &mut impl Ui, sys: &mut impl Sys) {
+        if self.order.is_empty() {
+            self.painter.run(ui.set_i32(
+                gsp::GSP_OBJ_KEY_LAMP,
+                gsp::GSP_PROP_KEY_RIPPLE,
+                RIPPLE_EMPTY,
+            ));
+            self.feel(Haptic::Tick, sys);
+            return;
+        }
+        self.deck = 0;
+        self.fill_slots();
+        self.reset_open();
+        self.screen = OPEN;
+        self.painter.page(ui, gsp::GSP_OBJ_KEY_SCREENS, OPEN, true);
+        self.painter
+            .page(ui, gsp::GSP_OBJ_KEY_OPEN_PAGES, 0, false);
+        self.update_focus();
+        self.feel(Haptic::Tick, sys);
     }
 
     // ------------------------------------------------------------ actions

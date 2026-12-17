@@ -1,6 +1,6 @@
 // Reply bodies in Farol markdown: the subset the board renders, see protocol/README.md.
 import { describe, expect, it } from "vitest";
-import { BODY_MAX, farolMarkdown } from "../server/markdown";
+import { BODY_MAX, FULL_BODY_MAX, farolMarkdown } from "../server/markdown";
 
 const len = (s: string) => Array.from(s).length;
 const strongBalanced = (s: string) => (s.split("**").length - 1) % 2 === 0;
@@ -69,6 +69,13 @@ describe("farol markdown", () => {
 
   it("an open strong is dropped rather than shown", () => {
     expect(farolMarkdown("**open and never closed")).toBe("open and never closed");
+  });
+
+  it("the focused reply can use the larger full-body limit", () => {
+    const long = Array.from({ length: 80 }, (_, i) => `- **item ${i}:** some words about it`).join("\n");
+    const full = farolMarkdown(long, FULL_BODY_MAX);
+    expect(len(full)).toBeLessThanOrEqual(FULL_BODY_MAX);
+    expect(full).toBe(long);
   });
 
   it("long replies stay within the body limit", () => {

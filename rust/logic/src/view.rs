@@ -8,12 +8,12 @@ use alloc::vec::Vec;
 
 use gsp_sys as gsp;
 
-use crate::app::{App, DECK, Entry, Overlay, SLOTS};
+use crate::app::{App, DECK, Entry, OPEN, Overlay, SLOTS};
 use crate::lang::Lang;
 use crate::model::VERSION;
 use crate::model::{Agent, AskKind, State};
 use crate::paseo::Down;
-use crate::scene::{self, Card, Reply, Variant};
+use crate::scene::{self, Card, OpenPage, Reply, Variant};
 use crate::sys::NetState;
 use crate::text::markdown::{self, Frame, Layout};
 use crate::text::{self, time};
@@ -96,6 +96,9 @@ impl App {
         status_bar(self, &mut p, ui);
         home(self, &mut p, ui);
         deck(self, &mut p, ui);
+        if self.screen == OPEN {
+            open_card(self, &mut p, ui);
+        }
         usage(self, &mut p, ui);
         control(self, &mut p, ui);
         overlays(self, &mut p, ui);
@@ -374,6 +377,27 @@ fn deck(app: &App, p: &mut Painter, ui: &mut impl Ui) {
     );
 }
 
+/// The shared status word and tone of a card and its open view.
+fn state_word(l: Lang, a: &Agent, sent: Option<usize>) -> (&'static str, Tone) {
+    match a.state {
+        State::Call if sent.is_some() => (
+            l.pick("已回答 · 等它继续", "Answered · waiting for it"),
+            Tone::Work,
+        ),
+        State::Call => match a.ask.as_ref().map(|q| q.kind) {
+            Some(AskKind::Permission) => {
+                (l.pick("需要你允许", "Needs your permission"), Tone::Call)
+            }
+            Some(AskKind::Plan) => (l.pick("等你批准计划", "Plan needs approval"), Tone::Call),
+            _ => (l.pick("需要你", "Needs you"), Tone::Call),
+        },
+        State::Work => (l.pick("工作中", "Working"), Tone::Work),
+        State::Done => (l.pick("完成", "Done"), Tone::Done),
+        State::Fail => (l.pick("失败", "Failed"), Tone::Fail),
+        State::Seen => (l.pick("已看过", "Seen"), Tone::Dim),
+    }
+}
+
 fn render_card(app: &App, p: &mut Painter, ui: &mut impl Ui, card: &Card, agent: Option<&Agent>) {
     let l = app.lang();
     let Some(a) = agent else {
@@ -394,23 +418,7 @@ fn render_card(app: &App, p: &mut Painter, ui: &mut impl Ui, card: &Card, agent:
         .filter(|n| n.agent == a.id)
         .map(|n| n.text.as_str());
 
-    let (word, tone) = match a.state {
-        State::Call if sent.is_some() => (
-            l.pick("已回答 · 等它继续", "Answered · waiting for it"),
-            Tone::Work,
-        ),
-        State::Call => match a.ask.as_ref().map(|q| q.kind) {
-            Some(AskKind::Permission) => {
-                (l.pick("需要你允许", "Needs your permission"), Tone::Call)
-            }
-            Some(AskKind::Plan) => (l.pick("等你批准计划", "Plan needs approval"), Tone::Call),
-            _ => (l.pick("需要你", "Needs you"), Tone::Call),
-        },
-        State::Work => (l.pick("工作中", "Working"), Tone::Work),
-        State::Done => (l.pick("完成", "Done"), Tone::Done),
-        State::Fail => (l.pick("失败", "Failed"), Tone::Fail),
-        State::Seen => (l.pick("已看过", "Seen"), Tone::Dim),
-    };
+    let (word, tone) = state_word(l, a, sent);
     p.color(
         ui,
         card.dot,
@@ -584,8 +592,19 @@ fn reply_frame(top: i32) -> Frame {
 
 /// Sets a card's reply labels from its layout.
 fn reply(p: &mut Painter, ui: &mut impl Ui, r: &Reply, l: &Layout, top: i32) {
+    reply_with(p, ui, r, l, top, &markdown::CARD);
+}
+
+fn reply_with(
+    p: &mut Painter,
+    ui: &mut impl Ui,
+    r: &Reply,
+    l: &Layout,
+    top: i32,
+    style: &markdown::Style,
+) {
     p.property(ui, r.key, gsp::GSP_PROP_KEY_Y, top);
-    for (labels, texts) in r.labels.iter().zip(l.labels()) {
+    for (labels, texts) in r.labels.iter().zip(l.labels_for(style)) {
         for (label, text) in labels.iter().zip(&texts) {
             p.text(ui, label.text, text);
         }
@@ -604,6 +623,179 @@ fn reply(p: &mut Painter, ui: &mut impl Ui, r: &Reply, l: &Layout, top: i32) {
             p.property(ui, rect.key, gsp::GSP_PROP_KEY_H, b.h.max(1));
         }
     }
+}
+
+// ---------------------------------------------------------------- open card
+
+const OPEN_REPLY_TOP: i32 = 198;
+const OPEN_REPLY_TOP_ERR: i32 = 224;
+/// Response-only pages start under the status bar, with no question header.
+const OPEN_REST_TOP: i32 = 48;
+const OPEN_REPLY_BOTTOM: i32 = 416;
+const OPEN_REPLY_W: u32 = 420;
+
+pub(crate) fn open_body(a: &Agent) -> &str {
+    if a.full_body.is_empty() {
+        &a.body
+    } else {
+        &a.full_body
+    }
+}
+
+fn open_has_error(a: &Agent) -> bool {
+    a.state == State::Fail && a.error.as_deref().is_some_and(|e| !e.is_empty())
+}
+
+pub(crate) fn open_page_count(a: &Agent) -> usize {
+    if open_body(a).is_empty() {
+        return 1;
+    }
+    let top = if open_has_error(a) {
+        OPEN_REPLY_TOP_ERR
+    } else {
+        OPEN_REPLY_TOP
+    };
+    let frame = Frame {
+        width: OPEN_REPLY_W,
+        height: OPEN_REPLY_BOTTOM - OPEN_REST_TOP,
+    };
+    markdown::paginate_with_heights(
+        open_body(a),
+        &frame,
+        &markdown::OPEN,
+        OPEN_REPLY_BOTTOM - top,
+    )
+    .len()
+}
+
+fn open_card(app: &App, p: &mut Painter, ui: &mut impl Ui) {
+    let l = app.lang();
+    let agent = app.current_agent();
+    let (err, top) = match agent {
+        Some(a) => (if open_has_error(a) { a.error.as_deref().unwrap_or("") } else { "" }, if open_has_error(a) { OPEN_REPLY_TOP_ERR } else { OPEN_REPLY_TOP }),
+        None => ("", OPEN_REPLY_TOP),
+    };
+    let pages = match agent {
+        Some(a) if !open_body(a).is_empty() => {
+            let frame = Frame {
+                width: OPEN_REPLY_W,
+                height: OPEN_REPLY_BOTTOM - OPEN_REST_TOP,
+            };
+            markdown::paginate_with_heights(
+                open_body(a),
+                &frame,
+                &markdown::OPEN,
+                OPEN_REPLY_BOTTOM - top,
+            )
+        }
+        _ => Vec::new(),
+    };
+    for (slot, page_ui) in scene::OPEN_PAGES.iter().enumerate() {
+        render_open_page(
+            app,
+            p,
+            ui,
+            page_ui,
+            agent,
+            l,
+            pages.get(app.open_slots[slot].unwrap_or(usize::MAX)),
+            app.open_slots[slot],
+            err,
+            top,
+        );
+    }
+    render_open_rail(app, p, ui, if agent.is_some() { pages.len() } else { 0 });
+}
+
+fn render_open_rail(app: &App, p: &mut Painter, ui: &mut impl Ui, page_count: usize) {
+    let dot_count = page_count.min(scene::OPEN_RAIL_DOTS.len());
+    let page = app.open_page.min(page_count.saturating_sub(1));
+    let window_start = if page_count > dot_count {
+        (page + dot_count / 2)
+            .saturating_sub(dot_count - 1)
+            .min(page_count - dot_count)
+    } else {
+        0
+    };
+    let y0 = 240 - (dot_count as i32 - 1) * 7 - 3;
+    for (i, dot) in scene::OPEN_RAIL_DOTS.iter().enumerate() {
+        if i < dot_count {
+            let at = window_start + i;
+            p.property(ui, dot.key, gsp::GSP_PROP_KEY_Y, y0 + i as i32 * 14);
+            p.color(ui, dot.color, if at == page { INK1 } else { SEEN });
+        } else {
+            p.property(ui, dot.key, gsp::GSP_PROP_KEY_Y, 480);
+        }
+    }
+    let cursor = if page_count > 1 {
+        y0 + (page - window_start) as i32 * 14 - 3
+    } else {
+        480
+    };
+    p.property(
+        ui,
+        gsp::GSP_OBJ_KEY_OPEN_RAIL_CURSOR,
+        gsp::GSP_PROP_KEY_Y,
+        cursor,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_open_page(
+    app: &App,
+    p: &mut Painter,
+    ui: &mut impl Ui,
+    page: &OpenPage,
+    agent: Option<&Agent>,
+    l: Lang,
+    layout: Option<&Layout>,
+    page_index: Option<usize>,
+    err: &str,
+    top: i32,
+) {
+    let first = page_index.is_none_or(|i| i == 0);
+    p.visible(ui, page.head, first && agent.is_some());
+    let Some(a) = agent else {
+        p.text(ui, page.word, "");
+        p.text(ui, page.meta, "");
+        p.text(ui, page.title, "");
+        p.text(ui, page.err, "");
+        let empty = Layout::default();
+        reply_with(p, ui, &page.reply, &empty, top, &markdown::OPEN);
+        return;
+    };
+    let sent = app.sent.get(&a.id).map(|(_, option)| *option);
+    let (word, _) = state_word(l, a, sent);
+    p.color(ui, page.dot, if sent.is_some() { WORK } else { color(a.state) });
+    p.text(ui, page.word, word);
+    let meta = card_meta(app, a, l);
+    p.text(ui, page.meta, &text::fit(&meta, 420, 15));
+    p.text(ui, page.title, &text::wrap(&a.title, 420, 26, 2));
+    p.text(ui, page.err, &text::fit(err, 400, 17));
+    let fallback = Layout::default();
+    let layout = layout.unwrap_or(&fallback);
+    let reply_top = if first { top } else { OPEN_REST_TOP };
+    reply_with(p, ui, &page.reply, layout, reply_top, &markdown::OPEN);
+}
+
+fn card_meta(app: &App, a: &Agent, l: Lang) -> String {
+    let mut meta = who(a);
+    if let (Some(now), Some(since)) = (app.epoch(), a.since) {
+        let when = if a.state == State::Done || a.state == State::Seen {
+            String::new()
+        } else {
+            time::ago(now, since, l)
+        };
+        if !when.is_empty() && a.state != State::Work {
+            meta = format!("{meta} · {when}");
+        }
+    }
+    if a.state == State::Work
+        && let Some(ctx) = a.ctx
+    {
+        meta = format!("{meta} · ctx {ctx}%");
+    }
+    meta
 }
 
 // ---------------------------------------------------------------- usage

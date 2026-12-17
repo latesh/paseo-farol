@@ -20,6 +20,12 @@ use alloc::vec::Vec;
 /// pixels; everything else from the runtime font (FreeType), which advances
 /// by fractional widths.
 pub(crate) fn advance(ch: char, size: u32) -> u32 {
+    advance_ex(ch, size, true)
+}
+
+/// Width in 1/64 px; `baked` rounds printable ASCII and en space to whole
+/// pixels as a baked label does, while the dynamic font keeps fractional widths.
+pub(crate) fn advance_ex(ch: char, size: u32, baked: bool) -> u32 {
     let cp = ch as u32;
     let units = match metrics::NOTOSANSSC.binary_search_by_key(&cp, |&(c, _)| c) {
         Ok(i) => u32::from(metrics::NOTOSANSSC[i].1),
@@ -27,7 +33,7 @@ pub(crate) fn advance(ch: char, size: u32) -> u32 {
         Err(_) => u32::from(metrics::NOTOSANSSC_UPEM),
     };
     let exact = units * size * 64 / u32::from(metrics::NOTOSANSSC_UPEM);
-    if (0x20..0x7F).contains(&cp) || ch == '\u{2002}' {
+    if baked && ((0x20..0x7F).contains(&cp) || ch == '\u{2002}') {
         (exact + 32) / 64 * 64
     } else {
         exact
@@ -106,9 +112,14 @@ fn trim_line<S>(mut line: Line<S>) -> Line<S> {
     line
 }
 
-/// Width of `text` at `size` px, in 1/64 px.
+/// Width of `text` at `size` px, in 1/64 px (baked ASCII advances).
+#[cfg(test)]
 pub(crate) fn measure(text: &str, size: u32) -> u32 {
-    text.chars().map(|c| advance(c, size)).sum()
+    measure_ex(text, size, true)
+}
+
+pub(crate) fn measure_ex(text: &str, size: u32, baked: bool) -> u32 {
+    text.chars().map(|c| advance_ex(c, size, baked)).sum()
 }
 
 /// Greedy break of styled text into lines no wider than `limit` (1/64 px).
@@ -118,6 +129,15 @@ pub(crate) fn break_lines<S: Copy + PartialEq>(
     pieces: &[(&str, S)],
     size: u32,
     limit: u32,
+) -> Vec<Line<S>> {
+    break_lines_ex(pieces, size, limit, true)
+}
+
+pub(crate) fn break_lines_ex<S: Copy + PartialEq>(
+    pieces: &[(&str, S)],
+    size: u32,
+    limit: u32,
+    baked: bool,
 ) -> Vec<Line<S>> {
     let mut lines: Vec<Line<S>> = Vec::new();
     let mut line: Line<S> = Vec::new();
@@ -129,7 +149,7 @@ pub(crate) fn break_lines<S: Copy + PartialEq>(
                 used = 0;
                 continue;
             }
-            let w = measure(unit, size);
+            let w = measure_ex(unit, size, baked);
             let space = unit.chars().all(char::is_whitespace);
             if is_blank(&line) && space {
                 continue;
@@ -155,7 +175,7 @@ pub(crate) fn break_lines<S: Copy + PartialEq>(
                 // Wider than any line: break inside the word.
                 let mut buf = [0u8; 4];
                 for ch in unit.chars() {
-                    let cw = advance(ch, size);
+                    let cw = advance_ex(ch, size, baked);
                     if used + cw > limit && !is_blank(&line) {
                         lines.push(core::mem::take(&mut line));
                         used = 0;
@@ -177,7 +197,7 @@ pub(crate) fn break_lines<S: Copy + PartialEq>(
             lines.push(trim_line(core::mem::take(&mut line)));
             line = carry;
             push(&mut line, unit, style);
-            used = line.iter().map(|(t, _)| measure(t, size)).sum();
+            used = line.iter().map(|(t, _)| measure_ex(t, size, baked)).sum();
         }
     }
     lines.push(trim_line(line));

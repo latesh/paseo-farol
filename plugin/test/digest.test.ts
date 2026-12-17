@@ -4,6 +4,8 @@ import { type AgentFacts, digest, digestUsage, type Entry, MAX_AGENTS } from "..
 import { applyItem, emptyLive, foldItems } from "../server/live";
 import { tzOffsetMinutes } from "../server/text";
 
+const len = (s: string) => Array.from(s).length;
+
 const NOW = Date.parse("2026-11-02T06:00:00.000Z");
 
 function agent(id: string, patch: Partial<AgentFacts> = {}): AgentFacts {
@@ -84,6 +86,17 @@ describe("digest", () => {
     const quiet = run(entries, { settings: { ...DEFAULT_SETTINGS, allowActions: false, replyPreview: false } });
     expect(quiet.readOnly).toBe(true);
     expect(quiet.agents[0]!.body).toBeUndefined();
+  });
+
+  it("the focused card carries the whole reply beyond the preview cap", () => {
+    const long = Array.from({ length: 80 }, (_, i) => `- **item ${i}:** some words about it`).join("\n");
+    const live = foldItems([{ type: "assistant_message", text: long }], null);
+    const entries = [{ agent: finished("d"), project: null, live }];
+    const focused = run(entries, { focus: "d" }).agents[0]!;
+    expect(len(focused.body!)).toBeLessThanOrEqual(320);
+    expect(len(focused.fullBody!)).toBeGreaterThan(320);
+    expect(focused.fullBody!.endsWith("…")).toBe(false);
+    expect(run(entries).agents[0]!.fullBody).toBeUndefined();
   });
 
   it("stoppable only for working agents when the CLI exists", () => {

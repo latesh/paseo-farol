@@ -4,8 +4,10 @@
 // blocks; inline only `**strong**`. Everything else maps onto that or goes,
 // and characters the board's font lacks (emoji) become text or are dropped.
 
-/** About how long a reply body may be, in code points, markup included. */
+/** About how long a reply body preview may be, in code points, markup included. */
 export const BODY_MAX = 320;
+/** The focused board card's whole reply, in code points, markup included. */
+export const FULL_BODY_MAX = 12000;
 /** A cut line keeps at least this many characters of its own, else it is left out. */
 const MIN_PARTIAL = 12;
 const ELLIPSIS = "…";
