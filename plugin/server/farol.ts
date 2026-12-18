@@ -13,7 +13,7 @@ import { fetchChatPage } from "./chat";
 import { boardSettingsOf, digest } from "./digest";
 import { ModelNames } from "./models";
 import { Observer } from "./observer";
-import { boardLanguage, type ProfileFacts, type StartPorts, startSession } from "./start";
+import { boardLanguage, DEFAULT_WORKSPACE, type ProfileFacts, type StartPorts, startSession } from "./start";
 import { findPaseoCli, runStop } from "./stop";
 import { Stream } from "./stream";
 
@@ -37,8 +37,10 @@ export class Farol {
   private closed = false;
   /** The Paseo app's language, as its client last reported (null until one does). */
   private appLocale: string | null = null;
-  /** The default workspace's and agent profile's names, for the boards' new-session page. */
-  private workspaceName: string | null = null;
+  /** The configured workspace and selected agent profile, for the boards' new-session page. */
+  private resolvedWorkspaceId: string | null = null;
+  private resolvedWorkspaceName: string | null = null;
+  private resolvedWorkspaceKey: string | null = null;
   private profileName: string | null = null;
   private readonly starter: StartPorts;
 
@@ -86,6 +88,10 @@ export class Farol {
     });
     this.starter = {
       settings: () => this.settings,
+      workspace: async (name) => {
+        if (this.resolvedWorkspaceKey !== name || !this.resolvedWorkspaceId) await this.refreshWorkspace();
+        return this.resolvedWorkspaceKey === name ? this.resolvedWorkspaceId : null;
+      },
       profile: async (id) => {
         const { config } = await (await this.paseo()).config.get();
         const found = config.agentProfiles?.find((p) => p.id === id);
@@ -142,6 +148,8 @@ export class Farol {
   /** `farol.start`: a new session from a board. */
   async start(paseo: PaseoApi, input: Start): Promise<ActResult> {
     await this.ensure(paseo);
+    const name = this.settings.workspaceName.trim() || DEFAULT_WORKSPACE;
+    if (!this.resolvedWorkspaceId || this.resolvedWorkspaceKey !== name) await this.refreshWorkspace();
     const result = await startSession(this.starter, input);
     if (result.ok) this.stream.changed();
     return result;
@@ -183,22 +191,59 @@ export class Farol {
     }
   }
 
-  /** Looks up the default workspace's and agent profile's names for the boards. */
+  /** Finds the configured workspace and the selected profile for boards. */
   private async refreshWorkspace(): Promise<void> {
-    const { workspaceId, profileId } = this.settings;
+    const profileId = this.settings.profileId;
+    const key = this.settings.workspaceName.trim() || DEFAULT_WORKSPACE;
     if (!this.apiValue) return;
     try {
-      const workspace = workspaceId ? await this.apiValue.workspaces.ref(workspaceId).refresh() : null;
       const profile = profileId ? await this.starter.profile(profileId) : null;
-      if (this.settings.workspaceId !== workspaceId || this.settings.profileId !== profileId) return;
-      this.workspaceName = workspace?.name ?? null;
+      const workspace = await this.resolveWorkspace(this.apiValue, key);
+      if (this.settings.profileId !== profileId || (this.settings.workspaceName.trim() || DEFAULT_WORKSPACE) !== key) return;
+      this.resolvedWorkspaceKey = key;
+      this.resolvedWorkspaceId = workspace?.id ?? null;
+      this.resolvedWorkspaceName = workspace?.name ?? null;
       this.profileName = profile?.name ?? null;
     } catch (error) {
       this.log.warn("farol: workspace lookup failed", String(error));
-      this.workspaceName = null;
+      this.resolvedWorkspaceKey = key;
+      this.resolvedWorkspaceId = null;
+      this.resolvedWorkspaceName = null;
       this.profileName = null;
     }
     this.stream.changed();
+  }
+
+  /** The Paseo workspace/project matching `name` (name, title, project, or path leaf). */
+  private async resolveWorkspace(paseo: PaseoApi, name: string): Promise<{ id: string; name: string } | null> {
+    try {
+      const page = await paseo.workspaces.list({
+        includeBackground: true,
+        page: { limit: 200 },
+      });
+      const norm = (v: unknown) => (typeof v === "string" ? v.trim().toLowerCase() : "");
+      const leaf = (v: unknown) =>
+        typeof v === "string" ? v.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "" : "";
+      const want = norm(name);
+      const match = page.entries.find((entry) =>
+        [
+          entry.name,
+          entry.title,
+          entry.projectDisplayName,
+          entry.projectCustomName,
+          leaf(entry.projectRootPath),
+          leaf(entry.workspaceDirectory),
+        ].some((v) => norm(v) === want),
+      );
+      if (!match) return null;
+      return {
+        id: match.id,
+        name: match.name || match.title || match.projectCustomName || name,
+      };
+    } catch (error) {
+      this.log.warn("farol: workspace lookup failed", name, String(error));
+      return null;
+    }
   }
 
   /** Starts observing with the API from a plugin context; idempotent. */
@@ -237,7 +282,7 @@ export class Farol {
   setSettings(next: Settings): void {
     const background = next.includeBackground !== this.settings.includeBackground;
     const workspace =
-      next.workspaceId !== this.settings.workspaceId || next.profileId !== this.settings.profileId;
+      next.workspaceName !== this.settings.workspaceName || next.profileId !== this.settings.profileId;
     this.settings = next;
     if (workspace) void this.refreshWorkspace();
     if (background) void this.observer?.setIncludeBackground(next.includeBackground);
@@ -345,9 +390,10 @@ export class Farol {
       boardSettings: this.boardSettings,
       lang: boardLanguage(this.settings.boardLanguage, this.appLocale),
       compose:
-        this.settings.allowActions && this.settings.workspaceId && this.settings.profileId
+        this.settings.allowActions && this.resolvedWorkspaceId && this.settings.profileId
           ? {
-              workspace: this.workspaceName ?? this.settings.workspaceId,
+              workspace:
+                this.resolvedWorkspaceName ?? (this.settings.workspaceName.trim() || DEFAULT_WORKSPACE),
               ...(this.profileName ? { profile: this.profileName } : {}),
             }
           : undefined,

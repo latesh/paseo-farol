@@ -48,6 +48,8 @@ pub trait Ui {
     fn animate_value(&mut self, key: Key, from: i32, to: i32, ms: u32, ease: Ease) -> UiResult;
     /// Sets an integer runtime property (`x`, `y`, an effect's `period_ms`...).
     fn set_i32(&mut self, key: Key, property: Property, value: i32) -> UiResult;
+    /// Sets a boolean runtime property (a component's `enabled`).
+    fn set_bool(&mut self, key: Key, property: Property, value: bool) -> UiResult;
     /// Sets a color runtime property such as an effect's `fg_color`.
     fn set_property_color(&mut self, key: Key, property: Property, rgb: u32) -> UiResult;
     /// Tweens an integer runtime property (an effect's `phase`...).
@@ -256,6 +258,13 @@ impl Painter {
         });
     }
 
+    pub fn property_bool(&mut self, ui: &mut impl Ui, key: Key, property: Property, value: bool) {
+        let slot = (PROPERTY, key ^ property.rotate_left(7));
+        self.write(slot, Written::Flag(value), || {
+            ui.set_bool(key, property, value)
+        });
+    }
+
     pub fn property_color(&mut self, ui: &mut impl Ui, key: Key, property: Property, rgb: u32) {
         let slot = (PROPERTY, key ^ property.rotate_left(7));
         self.write(slot, Written::Number(rgb as i32), || {
@@ -402,6 +411,14 @@ mod gsp_ui {
 
         fn set_i32(&mut self, key: Key, property: Property, value: i32) -> UiResult {
             let value = i32_value(value);
+            check(unsafe { gsp::esp_gsp_component_set_property(self.0, key, property, &value) })
+        }
+
+        fn set_bool(&mut self, key: Key, property: Property, value: bool) -> UiResult {
+            let value = gsp::gsp_value_t {
+                type_: gsp::GSP_VALUE_BOOL,
+                data: gsp::gsp_value_t__bindgen_ty_1 { boolean: value },
+            };
             check(unsafe { gsp::esp_gsp_component_set_property(self.0, key, property, &value) })
         }
 

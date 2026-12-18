@@ -487,8 +487,9 @@ def open_card_page(parent, i):
 
 def open_page(parent):
     under(parent, {"type": "page_flow", "name": "open_pages", "x": 0, "y": 0, "w": W, "h": H,
-                   "page_count": OPEN_PAGES, "selected": 0, "axis": "vertical", "cyclic": True,
-                   "bar_height": 0, "pages": [f"op{i}" for i in range(OPEN_PAGES)]})
+                   "page_count": OPEN_PAGES, "selected": 0, "axis": "vertical", "cyclic": False,
+                   "enabled": True, "bar_height": 0,
+                   "pages": [f"op{i}" for i in range(OPEN_PAGES)]})
     for i in range(OPEN_PAGES):
         under("open_pages", {"type": "layer", "name": f"op{i}", "x": 0, "y": H * i, "w": W, "h": H,
                              "bg_color": BG})

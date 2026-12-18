@@ -268,6 +268,7 @@ pub struct App {
     pub(crate) open_slot: u16,
     pub(crate) open_slots: [Option<usize>; SLOTS],
     pub(crate) open_count: usize,
+    pub(crate) open_recenter: bool,
     pub(crate) chat: Option<ChatState>,
     pub(crate) overlay: Overlay,
     pub(crate) press: Option<Press>,
@@ -367,6 +368,7 @@ impl App {
             open_slot: 0,
             open_slots: [None, None, None],
             open_count: 1,
+            open_recenter: false,
             chat: None,
             overlay: Overlay::Welcome,
             press: None,
@@ -904,15 +906,20 @@ impl App {
             let n = self.open_count.max(1);
             self.painter.note_page(key, value);
             if n > 1 && value != self.open_slot {
-                let forward = value == (self.open_slot + 1) % SLOTS as u16;
-                self.open_page = if forward {
-                    (self.open_page + 1) % n
+                let forward = value > self.open_slot;
+                let next = if forward {
+                    (self.open_page + 1).min(n - 1)
                 } else {
-                    (self.open_page + n - 1) % n
+                    self.open_page.saturating_sub(1)
                 };
-                self.open_slot = value;
+                let moved = next != self.open_page;
+                self.open_page = next;
                 self.fill_open_slots();
-                self.feel(Haptic::Tick, sys);
+                self.painter
+                    .page(ui, gsp::GSP_OBJ_KEY_OPEN_PAGES, self.open_slot, false);
+                if moved {
+                    self.feel(Haptic::Tick, sys);
+                }
             }
         } else if key == gsp::GSP_OBJ_KEY_CARDS {
             self.painter.note_page(key, value);
@@ -1220,14 +1227,28 @@ impl App {
         }
     }
 
-    /// Centers the recycled open-card pages on `open_page`.
+    /// Places the current open-card page in the non-cyclic 3-page window:
+    /// the first/last page sits at the left/right edge so the PageFlow cannot
+    /// scroll past it; interior pages sit in the middle slot.
     pub(crate) fn fill_open_slots(&mut self) {
         let n = self.open_count.max(1);
-        let s = usize::from(self.open_slot);
-        let mut slots = [None, None, None];
-        slots[s] = Some(self.open_page % n);
-        slots[(s + 1) % SLOTS] = Some((self.open_page + 1) % n);
-        slots[(s + SLOTS - 1) % SLOTS] = Some((self.open_page + n - 1) % n);
+        let page = self.open_page.min(n - 1);
+        let (slot, slots) = if n == 1 {
+            (0, [Some(0), None, None])
+        } else if n == 2 {
+            if page == 0 {
+                (0, [Some(0), Some(1), Some(1)])
+            } else {
+                (2, [Some(0), Some(0), Some(1)])
+            }
+        } else if page == 0 {
+            (0, [Some(0), Some(1), Some(2)])
+        } else if page == n - 1 {
+            (2, [Some(n - 3), Some(n - 2), Some(n - 1)])
+        } else {
+            (1, [Some(page - 1), Some(page), Some(page + 1)])
+        };
+        self.open_slot = slot;
         self.open_slots = slots;
     }
 
@@ -1258,9 +1279,9 @@ impl App {
 
     fn reset_open(&mut self) {
         self.open_page = 0;
-        self.open_slot = 0;
         self.open_count = self.open_count_now();
         self.fill_open_slots();
+        self.open_recenter = false;
     }
 
     /// Recomputes the focused card's response page count after a snapshot.
@@ -1273,6 +1294,7 @@ impl App {
             self.open_count = n;
             self.open_page = self.open_page.min(n - 1);
             self.fill_open_slots();
+            self.open_recenter = true;
         }
     }
 
@@ -1359,6 +1381,7 @@ impl App {
                 .min(new_count - 1);
         }
         self.fill_open_slots();
+        self.open_recenter = true;
         let pages = self.chat.as_ref().map_or(0, |c| c.pages);
         if result.has_more
             && pages < CHAT_MAX_PAGES
@@ -2034,6 +2057,10 @@ mod tests {
             Ok(())
         }
         fn set_i32(&mut self, _: Key, _: Property, _: i32) -> UiResult {
+            self.writes += 1;
+            Ok(())
+        }
+        fn set_bool(&mut self, _: Key, _: Property, _: bool) -> UiResult {
             self.writes += 1;
             Ok(())
         }

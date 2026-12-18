@@ -140,8 +140,8 @@ impl App {
             ))
         } else if self.snapshot.compose.is_none() {
             Some((
-                "先在 Paseo 的 Farol 设置里选一个默认 workspace",
-                "Pick a default workspace in Paseo's Farol settings first",
+                "先在 Paseo 的 Farol 设置里选一个 agent profile",
+                "Pick an agent profile in Paseo's Farol settings first",
             ))
         } else {
             None
@@ -451,8 +451,8 @@ impl App {
         }
         self.compose.note = Some(match result.reason.as_str() {
             "no_workspace" => String::from(l.pick(
-                "先在 Paseo 的 Farol 设置里选一个默认 workspace",
-                "Pick a default workspace in Paseo's Farol settings first",
+                "先在 Paseo 的 Farol 设置里选一个 agent profile",
+                "Pick an agent profile in Paseo's Farol settings first",
             )),
             "read_only" if ask => String::from(l.pick(
                 "只读模式：在 Paseo 里提问",

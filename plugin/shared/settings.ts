@@ -19,7 +19,9 @@ export const SettingsSchema = z.object({
     .default({ enabled: false, start: "22:00", end: "08:00" }),
   /** IANA zone for the board's clock; empty follows the Mac. */
   timeZone: z.string().default(""),
-  /** Where sessions started on a board go (a workspace id); empty turns that off. */
+  /** Paseo workspace/project name for sessions started on a board. */
+  workspaceName: z.string().trim().min(1).max(120).default("misc-chats"),
+  /** Deprecated: kept for settings compatibility; sessions use workspaceName. */
   workspaceId: z.string().default(""),
   /** The agent profile those sessions use (an id from Paseo's agent profiles). */
   profileId: z.string().default(""),

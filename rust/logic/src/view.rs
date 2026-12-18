@@ -91,6 +91,18 @@ const fn bind(b: u32) -> u16 {
 
 impl App {
     pub(crate) fn render(&mut self, ui: &mut impl Ui) {
+        let pages = self.open_count.max(1);
+        self.painter.property_bool(
+            ui,
+            gsp::GSP_OBJ_KEY_OPEN_PAGES,
+            gsp::GSP_PROP_KEY_ENABLED,
+            pages > 1,
+        );
+        if self.open_recenter {
+            self.painter
+                .page(ui, gsp::GSP_OBJ_KEY_OPEN_PAGES, self.open_slot, false);
+            self.open_recenter = false;
+        }
         let mut p = core::mem::take(&mut self.painter);
         static_texts(self, &mut p, ui);
         status_bar(self, &mut p, ui);

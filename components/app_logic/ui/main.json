@@ -5146,7 +5146,8 @@
    "page_count": 3,
    "selected": 0,
    "axis": "vertical",
-   "cyclic": true,
+   "cyclic": false,
+   "enabled": true,
    "bar_height": 0,
    "pages": [
     "op0",

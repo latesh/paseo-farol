@@ -30,7 +30,9 @@ const en = {
   session: {
     title: "New sessions from a board",
     hint: "Hold the AI key on a board and speak, or type. The session starts in this workspace with this profile.",
-    workspace: "Workspace",
+    workspace: "Workspace name",
+    workspaceHint: "Paseo workspace or project name for board-started sessions.",
+    fixedWorkspace: "misc-chats",
     profile: "Agent profile",
     none: "Off",
     noProfiles: "No agent profiles yet. Add one in Paseo first.",
@@ -104,8 +106,10 @@ const zh: typeof en = {
   },
   session: {
     title: "从板子开始新会话",
-    hint: "在板子上按住 AI 键说话或者打字，会话开在这里选的 workspace 里，用这里选的配置。",
-    workspace: "Workspace",
+    hint: "在板子上按住 AI 键说话或者打字，会话开在这里填的 workspace 里，用这里选的配置。",
+    workspace: "Workspace 名称",
+    workspaceHint: "板子开始新会话时用的 Paseo workspace 或项目名称。",
+    fixedWorkspace: "misc-chats",
     profile: "Agent 配置",
     none: "关闭",
     noProfiles: "还没有 agent 配置，先在 Paseo 里添加一个。",

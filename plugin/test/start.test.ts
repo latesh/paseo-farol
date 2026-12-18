@@ -1,5 +1,5 @@
-// farol.start: a board's new session in the chosen workspace with the chosen
-// agent profile; and the boards' language.
+// farol.start: a board's new session in the configured workspace with the
+// chosen agent profile; and the boards' language.
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "../shared/settings";
 import { boardLanguage, type CreateInput, DEVICE_LABEL, type StartPorts, startSession } from "../server/start";
@@ -7,7 +7,8 @@ import { boardLanguage, type CreateInput, DEVICE_LABEL, type StartPorts, startSe
 function ports(patch: Partial<StartPorts> = {}, settings: Partial<typeof DEFAULT_SETTINGS> = {}) {
   const created: Array<{ workspaceId: string; input: CreateInput }> = [];
   const p: StartPorts = {
-    settings: () => ({ ...DEFAULT_SETTINGS, workspaceId: "ws-1", profileId: "fast", ...settings }),
+    settings: () => ({ ...DEFAULT_SETTINGS, profileId: "fast", ...settings }),
+    workspace: async (name) => (name === "misc-chats" ? "misc-ws" : null),
     profile: async (id) => (id === "fast" ? { id, provider: "claude", modeId: "bypass" } : null),
     defaultModel: async (provider) => (provider === "claude" ? "opus-5.5" : null),
     create: async (workspaceId, input) => {
@@ -28,7 +29,7 @@ describe("starting a session from a board", () => {
     expect(await startSession(p, start)).toEqual({ ok: true, agent: "agent-9" });
     expect(created).toEqual([
       {
-        workspaceId: "ws-1",
+        workspaceId: "misc-ws",
         input: {
           config: { provider: "claude/opus-5.5", modeId: "bypass" },
           prompt: start.text,
@@ -38,8 +39,19 @@ describe("starting a session from a board", () => {
     ]);
   });
 
-  it("refuses without a workspace or profile, and on read-only boards", async () => {
-    expect(await startSession(ports({}, { workspaceId: "" }).p, start)).toMatchObject({ reason: "no_workspace" });
+  it("uses the configured workspace name", async () => {
+    const { p, created } = ports(
+      { workspace: async (name) => (name === "other-project" ? "other-ws" : null) },
+      { workspaceName: "other-project" },
+    );
+    expect(await startSession(p, start)).toEqual({ ok: true, agent: "agent-9" });
+    expect(created[0]?.workspaceId).toBe("other-ws");
+  });
+
+  it("refuses without the configured workspace or profile, and on read-only boards", async () => {
+    expect(await startSession(ports({ workspace: async () => null }).p, start)).toMatchObject({
+      reason: "no_workspace",
+    });
     expect(await startSession(ports({}, { profileId: "gone" }).p, start)).toMatchObject({ reason: "no_workspace" });
     expect(await startSession(ports({}, { allowActions: false }).p, start)).toMatchObject({ reason: "read_only" });
   });

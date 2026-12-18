@@ -4,6 +4,9 @@
 import type { ActResult, Start } from "../shared/protocol";
 import type { Settings } from "../shared/settings";
 
+/** Default Paseo workspace/project for board-started sessions. */
+export const DEFAULT_WORKSPACE = "misc-chats";
+
 /** The parts of a Paseo agent profile a session needs. */
 export interface ProfileFacts {
   id: string;
@@ -27,7 +30,9 @@ export interface CreateInput {
 }
 
 export interface StartPorts {
-  settings(): Pick<Settings, "allowActions" | "workspaceId" | "profileId">;
+  settings(): Pick<Settings, "allowActions" | "profileId" | "workspaceName">;
+  /** The id of the configured Paseo workspace/project name. */
+  workspace(name: string): Promise<string | null>;
   profile(id: string): Promise<ProfileFacts | null>;
   /** The provider's default model, for a profile that names none. */
   defaultModel(provider: string): Promise<string | null>;
@@ -41,15 +46,24 @@ export const DEVICE_LABEL = "farol.device";
 export async function startSession(ports: StartPorts, start: Start): Promise<ActResult> {
   const settings = ports.settings();
   if (!settings.allowActions) return { ok: false, reason: "read_only" };
-  if (!settings.workspaceId || !settings.profileId) return { ok: false, reason: "no_workspace" };
+  if (!settings.profileId) return { ok: false, reason: "no_workspace" };
+  const workspaceName = settings.workspaceName.trim() || DEFAULT_WORKSPACE;
   try {
+    const workspaceId = await ports.workspace(workspaceName);
+    if (!workspaceId) {
+      return {
+        ok: false,
+        reason: "no_workspace",
+        message: `the ${workspaceName} workspace was not found`,
+      };
+    }
     const profile = await ports.profile(settings.profileId);
     if (!profile) {
       return { ok: false, reason: "no_workspace", message: "the agent profile is gone" };
     }
     const model = profile.model ?? (await ports.defaultModel(profile.provider));
     if (!model) return { ok: false, reason: "failed", message: `no model for ${profile.provider}` };
-    const agent = await ports.create(settings.workspaceId, {
+    const agent = await ports.create(workspaceId, {
       config: {
         provider: `${profile.provider}/${model}`,
         ...(profile.modeId ? { modeId: profile.modeId } : {}),

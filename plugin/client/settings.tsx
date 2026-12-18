@@ -20,7 +20,6 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { farolSettings, type Settings, statusRpc } from "../shared/settings";
 import { type Messages, messages } from "./messages";
-import { WorkspacePicker } from "./workspace-picker";
 
 type Theme = PluginSurfaceProps["theme"];
 type T = ReturnType<typeof useTranslation<Messages>>["t"];
@@ -107,10 +106,11 @@ function Boards({ theme }: { theme: Theme }) {
   );
 }
 
-/** The default workspace and agent profile for sessions started on a board. */
+/** The workspace name and agent profile for sessions started on a board. */
 function Sessions({ theme, values, save }: { theme: Theme; values: Settings; save(next: Settings): void }) {
   const { t } = useTranslation(messages);
   const paseo = usePaseo();
+  const [workspaceName, setWorkspaceName] = useState(values.workspaceName);
   const profiles = useQuery({
     queryKey: ["farol", "profiles"],
     queryFn: async () => (await paseo.config.get()).config.agentProfiles ?? [],
@@ -125,7 +125,19 @@ function Sessions({ theme, values, save }: { theme: Theme; values: Settings; sav
   return (
     <SettingsSection title={t("session.title")} info={t("session.hint")}>
       <SettingsCard>
-        <WorkspacePicker theme={theme} value={values.workspaceId} onChange={(workspaceId) => save({ ...values, workspaceId })} />
+        <SettingsInput
+          label={t("session.workspace")}
+          hint={t("session.workspaceHint")}
+          initialValue={values.workspaceName}
+          placeholder={t("session.fixedWorkspace")}
+          onChangeText={setWorkspaceName}
+        />
+        <SettingsAction
+          label={t("session.workspace")}
+          actionLabel={t("board.save")}
+          disabled={!workspaceName.trim() || workspaceName.trim() === values.workspaceName}
+          onPress={() => save({ ...values, workspaceName: workspaceName.trim() })}
+        />
         {profiles.data && profiles.data.length === 0 ? (
           <SettingsRow label={t("session.profile")} hint={t("session.noProfiles")} />
         ) : (

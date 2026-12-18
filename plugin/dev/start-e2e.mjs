@@ -32,10 +32,11 @@ check(Boolean(workspace.id), "the scratch directory opens as a workspace", works
 // The plugin's settings, as the settings page would save them; then a reload
 // so the plugin reads them.
 const settingsDir = `${DEV_DIR}/paseo-home/plugin-settings/farol`;
+const workspaceName = workspace.name ?? WORKDIR.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
 mkdirSync(settingsDir, { recursive: true });
 writeFileSync(
   `${settingsDir}/farol.json`,
-  JSON.stringify({ version: 1, values: { workspaceId: workspace.id, profileId: "scripted" } }),
+  JSON.stringify({ version: 1, values: { workspaceName, profileId: "scripted" } }),
 );
 execFileSync(new URL("./dev-daemon.sh", import.meta.url).pathname, ["reload", "farol"], {
   env: { ...process.env, FAROL_DEV_DIR: DEV_DIR },
@@ -67,7 +68,7 @@ if (agentId) {
   await agent.refresh();
   const current = agent.current();
   check(current?.labels?.["farol.device"] === "farol-start-e2e", "the agent carries the board's label", JSON.stringify(current?.labels));
-  check(current?.workspaceId === workspace.id, "in the default workspace", current?.workspaceId);
+  check(current?.workspaceId === workspace.id, "in the configured workspace", current?.workspaceId);
   await driver.agents.archive?.(agentId).catch?.(() => undefined);
 }
 
