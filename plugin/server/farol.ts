@@ -178,11 +178,9 @@ export class Farol {
     if (!this.settings.allowActions) return { ok: false, reason: "read_only" };
     const agent = this.observer?.get(input.agent) ?? null;
     if (!agent) return { ok: false, reason: "not_found" };
-    if (agent.status === "running" || agent.status === "initializing") {
-      return { ok: false, reason: "failed", message: "the agent is running" };
-    }
+    const running = agent.status === "running" || agent.status === "initializing";
     try {
-      await paseo.agents.ref(input.agent).send(input.text);
+      await paseo.agents.ref(input.agent).send(input.text, running ? { activeTurnBehavior: "steer" } : undefined);
       this.stream.changed();
       return { ok: true };
     } catch (error) {

@@ -819,10 +819,8 @@ impl App {
         }
         match action {
             GSP_ACT_ID_LAMP_TAP => self.open_urgent(ui, sys),
-            GSP_ACT_ID_LAMP_LONG => {
-                self.open_compose();
-                self.feel(Haptic::Tick, sys);
-            }
+            GSP_ACT_ID_LAMP_LONG => self.talk_from_lamp(sys),
+            GSP_ACT_ID_LAMP_RELEASE | GSP_ACT_ID_LAMP_CANCEL => self.talked(sys),
             GSP_ACT_ID_HOLD_PRESS => self.hold_pressed(sys),
             GSP_ACT_ID_HOLD_RELEASE | GSP_ACT_ID_HOLD_CANCEL => {
                 if self.hold.take().is_some_and(|h| h.shown) {

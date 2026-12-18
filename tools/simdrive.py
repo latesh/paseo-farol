@@ -360,15 +360,15 @@ def flow_link(s: Sim) -> None:
 
 
 def flow_compose(s: Sim) -> None:
-    s.press(240, 206, 700)
-    s.frames(10)
-    s.expect("holding the lamp opens a new session", s.visible("cp_stage"))
-    s.shot("1-ready")
-    s.call("feed_pointer", {"x": 240, "y": 224, "pressed": True})
+    s.shot("1-home")
+    s.call("feed_pointer", {"x": 240, "y": 206, "pressed": True})
     s.ms(900)
+    s.expect("holding the status light keeps recording on the status screen", s.visible("home_body"))
+    s.expect("recording does not transcribe while held", not s.visible("cp_shimmer"))
     s.shot("2-listening")
-    s.call("feed_pointer", {"x": 240, "y": 224, "pressed": False})
+    s.call("feed_pointer", {"x": 240, "y": 206, "pressed": False})
     s.ms(300)
+    s.expect("releasing starts transcription", s.visible("cp_shimmer"))
     s.shot("3-transcribing")
     s.ms(1200)
     s.expect("the words show as the card to be", s.visible("cp_review"))
@@ -382,7 +382,7 @@ def flow_compose(s: Sim) -> None:
     s.ms(400)
     s.call("feed_pointer", {"x": 240, "y": 404, "pressed": False})
     s.frames(30)
-    s.expect("holding the bar opens the new session's card", s.page("screens") == 1)
+    s.expect("holding the send bar opens the new session's card", s.page("screens") == 1)
     s.shot("6-new-card")
 
 

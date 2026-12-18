@@ -9,7 +9,7 @@ use alloc::string::String;
 
 use super::{App, Entry, Overlay};
 use crate::dictation::Heard;
-use crate::model::{ActResult, Prompt, Start, State};
+use crate::model::{ActResult, Prompt, Start};
 use crate::sys::{Haptic, Sys};
 use crate::tr;
 use crate::ui::Ui;
@@ -120,12 +120,9 @@ impl App {
             if self.snapshot.read_only {
                 return Some(("只读模式：在 Paseo 里提问", "Read-only: ask in Paseo"));
             }
-            let Some(agent) = self.agent(id) else {
+            let Some(_agent) = self.agent(id) else {
                 return Some(("这个 agent 已经不在了", "This agent is gone"));
             };
-            if agent.state == State::Work {
-                return Some(("等这一轮结束再提问", "Wait for this turn to finish"));
-            }
             return None;
         }
         if self.demo.is_none() && !self.session.is_ready() {
@@ -181,9 +178,22 @@ impl App {
         self.feel(Haptic::Tick, sys);
     }
 
+    /// Hold on the status light: record on the light itself (so the release
+    /// reaches the same button); release transcribes, then hold Send starts it.
+    pub(super) fn talk_from_lamp(&mut self, sys: &mut impl Sys) {
+        self.start_recording(sys);
+        if self.compose.voice != Voice::Listening {
+            self.open_compose();
+        }
+    }
+
     /// The AI key held, or the page's button pressed: start recording.
     pub(super) fn talk(&mut self, sys: &mut impl Sys) {
         self.open_compose();
+        self.start_recording(sys);
+    }
+
+    fn start_recording(&mut self, sys: &mut impl Sys) {
         if self.compose.voice != Voice::Idle || !self.can_talk() {
             return;
         }
@@ -213,6 +223,7 @@ impl App {
         } else {
             sys.listen(false);
         }
+        self.open_compose();
         self.feel(Haptic::Tick, sys);
     }
 
@@ -275,28 +286,6 @@ impl App {
             (if t < half { t } else { period - t }) * 100 / half
         };
         ((tri(700) * 6 + tri(230) * 4) / 10).min(100) as u8
-    }
-
-    /// Where a session from the board goes: "web-console · Opus 5.5"; for a
-    /// follow-up, the agent's title.
-    pub(crate) fn compose_where(&self) -> String {
-        if let Some(id) = &self.compose.target {
-            return self
-                .agent(id)
-                .map(|a| {
-                    if a.title.is_empty() {
-                        id.clone()
-                    } else {
-                        a.title.clone()
-                    }
-                })
-                .unwrap_or_default();
-        }
-        match &self.snapshot.compose {
-            Some(c) if !c.profile.is_empty() => alloc::format!("{} · {}", c.workspace, c.profile),
-            Some(c) => c.workspace.clone(),
-            None => String::new(),
-        }
     }
 
     /// What Paseo's dictation heard.

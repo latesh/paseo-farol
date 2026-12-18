@@ -137,7 +137,7 @@ Older firmware shows the text as it is.
 - `farol.chat` takes `{ agent, cursor?, limit? }` and returns `{ ok, text, cursor?, hasMore, reason?, message? }`.
   Without `cursor` it fetches the newest timeline page; with the returned cursor it fetches the next older page.
   `text` is Farol markdown with `# You` / `# Paseo` role headings (or `# 你` in Chinese), containing the user and assistant messages in that page; tool calls, todos and system errors are left out.
-- `farol.prompt` takes `{ device, agent, text }` and sends a follow-up question to an existing agent. It answers with the same result shape as `farol.act`; agents that are currently running are refused, as are read-only boards.
+- `farol.prompt` takes `{ device, agent, text }` and sends a follow-up question to an existing agent. It answers with the same result shape as `farol.act`; a running agent is sent the follow-up with Paseo's steer behavior; read-only boards are refused.
 
 ### BoardPrefs
 

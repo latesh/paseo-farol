@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 
 use gsp_sys as gsp;
 
-use crate::app::{App, DECK, Entry, OPEN, Overlay, SLOTS};
+use crate::app::{App, DECK, Entry, OPEN, Overlay, SLOTS, Voice};
 use crate::lang::Lang;
 use crate::model::VERSION;
 use crate::model::{Agent, AskKind, State};
@@ -279,32 +279,16 @@ fn home(app: &App, p: &mut Painter, ui: &mut impl Ui) {
         .epoch()
         .map_or_else(|| String::from("--:--"), |e| time::clock(e, app.tz));
     p.text(ui, bind(gsp::GSP_BIND_HOME_TIME), &clock);
+    let recording = app.compose.voice == Voice::Listening && app.overlay == Overlay::None;
+    let (tone, word, hint) = if recording {
+        (Tone::Work, l.pick("在听", "Listening"), l.pick("松开结束", "Release to finish"))
+    } else {
+        (tone, word, hint)
+    };
     variant(p, ui, &scene::HOME_WORD, Some(tone), word);
 
-    let (who_line, what_line) = match focus {
-        Some(a) if a.state == State::Call => {
-            let what = a.ask.as_ref().map_or(a.title.as_str(), |q| {
-                if q.text.is_empty() { &a.title } else { &q.text }
-            });
-            (who(a), text::fit(what, 400, 22))
-        }
-        Some(a) if a.state == State::Fail => (
-            who(a),
-            text::fit(a.error.as_deref().unwrap_or(&a.title), 400, 22),
-        ),
-        Some(a) if a.state == State::Work => {
-            let now = if a.now.is_empty() {
-                a.title.clone()
-            } else {
-                format!("› {}", a.now)
-            };
-            (who(a), now)
-        }
-        Some(a) => (who(a), text::fit(&a.title, 400, 22)),
-        None => (app.host.clone(), String::new()),
-    };
+    let who_line = focus.map(who).unwrap_or_else(|| app.host.clone());
     p.text(ui, bind(gsp::GSP_BIND_HOME_WHO), &who_line);
-    p.text(ui, bind(gsp::GSP_BIND_HOME_WHAT), &what_line);
     // A note for no card (the last card was just read) shows under the lamp.
     let hint = app
         .note
@@ -315,31 +299,45 @@ fn home(app: &App, p: &mut Painter, ui: &mut impl Ui) {
 
     // The lamp: color = urgency, level = the tightest quota left, sparks = running agents.
     let key = gsp::GSP_OBJ_KEY_LAMP;
-    p.property_color(ui, key, gsp::GSP_PROP_KEY_FG_COLOR, app.lamp_color(lamp));
-    let level = app
-        .snapshot
-        .fuel
-        .as_ref()
-        .map_or(if resting { 88 } else { 60 }, |f| i32::from(f.left));
-    p.glide_value(ui, key, level, 900);
+    if recording {
+        p.property_color(ui, key, gsp::GSP_PROP_KEY_FG_COLOR, VOICE);
+        p.glide_value(ui, key, 24 + i32::from(app.voice_level()) * 3 / 4, 110);
+    } else {
+        p.property_color(ui, key, gsp::GSP_PROP_KEY_FG_COLOR, app.lamp_color(lamp));
+        let level = app
+            .snapshot
+            .fuel
+            .as_ref()
+            .map_or(if resting { 88 } else { 60 }, |f| i32::from(f.left));
+        p.glide_value(ui, key, level, 900);
+    }
     p.visible(
         ui,
         bind(gsp::GSP_BIND_LAMP_PULSE_VIS),
         app.now < app.pulse_until,
     );
-    p.property(ui, key, gsp::GSP_PROP_KEY_PARTICLES, works.min(6) as i32);
-    let period = match works {
-        0 => 6000,
-        1 => 4200,
-        2 => 3400,
-        _ => 2800,
+    let particles = if recording {
+        i32::from(1 + app.voice_level() / 25)
+    } else {
+        works.min(6) as i32
+    };
+    p.property(ui, key, gsp::GSP_PROP_KEY_PARTICLES, particles);
+    let period = if recording {
+        1300
+    } else {
+        match works {
+            0 => 6000,
+            1 => 4200,
+            2 => 3400,
+            _ => 2800,
+        }
     };
     p.property(ui, key, gsp::GSP_PROP_KEY_PERIOD_MS, period);
     p.property(
         ui,
         key,
         gsp::GSP_PROP_KEY_STRENGTH,
-        if resting { 40 } else { 85 },
+        if recording { 95 } else if resting { 40 } else { 85 },
     );
 
     // The fleet as dots under the line, in deck order.
@@ -1325,11 +1323,18 @@ fn compose_page(app: &App, p: &mut Painter, ui: &mut impl Ui) {
     let review = (c.voice == Voice::Idle && !c.text.is_empty()) || c.voice == Voice::Sending;
     p.visible(ui, bind(gsp::GSP_BIND_CP_STAGE_VIS), !review);
     p.visible(ui, bind(gsp::GSP_BIND_CP_REVIEW_VIS), review);
-    let place = app.compose_where();
+    p.text(
+        ui,
+        bind(gsp::GSP_BIND_CP_KIND),
+        if c.target.is_some() {
+            l.pick("继续提问", "Follow-up")
+        } else {
+            l.pick("新会话", "New session")
+        },
+    );
     let blocked = app.compose_blocked();
     let talk = app.can_talk();
     if review {
-        p.text(ui, bind(gsp::GSP_BIND_CP_META), &text::fit(&place, 420, 15));
         p.text(
             ui,
             bind(gsp::GSP_BIND_CP_TITLE),
@@ -1352,11 +1357,6 @@ fn compose_page(app: &App, p: &mut Painter, ui: &mut impl Ui) {
         return;
     }
 
-    p.text(
-        ui,
-        bind(gsp::GSP_BIND_CP_WHERE),
-        &text::fit(&place, 340, 14),
-    );
     // The lamp: violet while it can listen, grey when it can't; it rises with
     // the voice and breathes slowly while Paseo transcribes.
     let key = gsp::GSP_OBJ_KEY_CP_ORB;

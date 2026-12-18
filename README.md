@@ -58,7 +58,7 @@ Farol turns an ESP-Mosaico board into a separate screen for your [Paseo](https:/
 | Anywhere | Swipe left or right | Usage, status light, cards |
 | Anywhere | Pull down from the top | Control centre: Wi-Fi, Paseo, do not disturb, sound, haptics, brightness |
 | Status light | Tap | Opens the most urgent card |
-| Status light | Hold | A new session. Hold the light again to talk. |
+| Status light | Hold | Talk; release, then hold Send to start a new session |
 | Cards | Swipe up or down | The next agent, most urgent first |
 | Cards | Tap a finished card | Opens the card to read the whole reply |
 | Open card | Swipe up or down | The next or previous page of the reply |

@@ -337,7 +337,8 @@ def home_page(parent):
     # Tap: the most urgent card. Hold: a new session.
     # (GSP: a hold fires `long` and no `click`; `callback` would replace `events`.)
     button(parent, "lamp_btn", 120, 86, 240, 240, bg=CLEAR, border=None, pressed_dim=0,
-           events=calls(click="lamp_tap", long="lamp_long"))
+           events=calls(click="lamp_tap", long="lamp_long", release="lamp_release",
+                        cancel="lamp_cancel"))
     group(parent, "home_count_box", 90, 118, 300, 120)
     label("home_count_box", 0, 0, 300, 120, "0", font=G_XL, size=112, align="center",
           name="home_count", bind=True, charset=DIGITS)
@@ -348,8 +349,6 @@ def home_page(parent):
                    charset=MD_CHARSET)
     label(parent, 40, 372, 400, 22, "", font=MONO, size=15, color=INK2, align="center",
           name="home_who", bind=True, ellipsis=True)
-    label(parent, 40, 396, 400, 32, "", size=22, align="center", name="home_what", bind=True,
-          ellipsis=True)
     label(parent, 40, 428, 400, 18, "", size=13, color=INK3, align="center", name="home_hint",
           bind=True, ellipsis=True)
     for i in range(FLEET_DOTS):
@@ -714,8 +713,6 @@ def compose_page(p):
     # Stage: ready, listening, transcribing. The lamp sits where the home lamp does.
     s = "cp_stage"
     group(g, s, 0, 0, W, H)
-    label(s, 24, 48, 340, 22, "", font=MONO, size=14, color=INK2, name="cp_where", bind=True,
-          ellipsis=True)
     add_orb(s, "cp_orb", 90, 74, 300, color=VOICE, value=20, particles=0, strength=40)
     icon = under(s, {"type": "image", "name": "cp_mic_icon", "x": 222, "y": 168, "w": 36,
                      "h": 36, "image": "icons/mic.svg", "tint": INK1})
@@ -741,8 +738,7 @@ def compose_page(p):
     r = "cp_review"
     group(g, r, 0, 0, W, H, hidden=True)
     rect(r, 28, 53, 8, 8, VOICE, radius=4)
-    label(r, 44, 45, 300, 24, tr("新会话", "New session"), size=17, color=VOICE)
-    label(r, 28, 72, 420, 22, "", size=15, color=INK2, name="cp_meta", bind=True, ellipsis=True)
+    label(r, 44, 45, 300, 24, "", size=17, color=VOICE, name="cp_kind", bind=True)
     # The card's own title geometry (card_page), so this is the card to be.
     label(r, 28, 96, 420, 180, "", size=26, name="cp_title", bind=True)
     rect(r, 28, 286, 424, 1, LINE)
